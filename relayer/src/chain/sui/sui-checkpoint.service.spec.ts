@@ -1,249 +1,247 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { ConfigService } from '@nestjs/config';
+import { writeFileSync } from 'fs';
 import { SuiService } from './sui.service';
 import { SuiCheckpointService } from './sui-checkpoint.service';
 import { MetricsService } from '../../metrics/metrics.service';
 
-// Raw 32-byte Ed25519 secret key in base64 (test only)
-const FAKE_RELAYER_KEY = 'Jts4zLNTiUvi61WLpwYCEC/EArGJQuaYAIalHTkr+U4=';
+jest.mock('fs', () => ({
+  ...jest.requireActual('fs'),
+  writeFileSync: jest.fn(),
+}));
 
-const BOSPHOR = {
-  lzPackageId: '0xa4420716d875fa323c5d543876d03979607dea3c428818566d25d82fea6f6656',
-  configId: '0xea751eeb901093cf8f45532876c12408f0cc627aad570f6112b2dc2ee8d9e432',
-  oappId: '0x9631910c0bc687a74f0b99dd88d2f0033c393aa36735095de8cce67d5eeb27b0',
-  messagingChannel: '0x1d1058fd590c44154a92282ebaab621aae10df0982466a433e9c9a18fe9c8301',
-};
+const LZ_PKG = '0xa4420716d875fa323c5d543876d03979607dea3c428818566d25d82fea6f6656';
 
-function makeConfigService(overrides: Record<string, string> = {}) {
-  const defaultMap: Record<string, string> = {
-    SUI_GRPC_URL: 'https://sui-testnet.mystenlabs.com',
-    SUI_RELAYER_KEY: FAKE_RELAYER_KEY,
-    SUI_PACKAGE_ID: '0xdeadbeef',
-    SUI_CONFIG_ID: '0xconfigid',
-    WALRUS_RELAY_URL: 'https://relay.walrus-testnet.walrus.space',
-    SUI_LZ_OAPP_ID: BOSPHOR.oappId,
-    SUI_LZ_MESSAGING_CHANNEL: BOSPHOR.messagingChannel,
-    SUI_LZ_PACKAGE_ID: BOSPHOR.lzPackageId,
-    SUI_LZ_CONFIG_ID: BOSPHOR.configId,
-  };
-  const map = { ...defaultMap, ...overrides };
+const b64 = (bytes: number[]) => Buffer.from(bytes).toString('base64');
+
+// An IntentReceived event node in the shape Sui GraphQL returns. M3 (#238): the
+// event carries the committed reference (committed_blob_id u256, size u32,
+// encoding_type u8, storage_epochs u32, deadline u64) instead of the in-band
+// payload. Byte vectors are base64 strings, u8/u32 numbers, u64/u256 strings.
+function eventNode(
+  fields: Partial<{
+    intent_id: number[];
+    committed_blob_id: string;
+    size: number;
+    encoding_type: number;
+    storage_epochs: number;
+    deadline: string;
+    src_eid: number;
+    nonce: string;
+  }> = {},
+  opts: { digest?: string; checkpoint?: number } = {},
+) {
   return {
-    getOrThrow: jest.fn((key: string) => {
-      if (map[key] !== undefined) return map[key];
-      throw new Error(`Missing config: ${key}`);
-    }),
-    get: jest.fn((key: string, defaultValue?: string) => {
-      return map[key] ?? defaultValue ?? '';
-    }),
+    contents: {
+      json: {
+        intent_id: b64(fields.intent_id ?? Array.from({ length: 32 }, () => 1)),
+        committed_blob_id: fields.committed_blob_id ?? '0',
+        size: fields.size ?? 0,
+        encoding_type: fields.encoding_type ?? 0,
+        storage_epochs: fields.storage_epochs ?? 5,
+        deadline: fields.deadline ?? '0',
+        src_eid: fields.src_eid ?? 40161,
+        nonce: fields.nonce ?? '1',
+      },
+    },
+    transaction: {
+      digest: opts.digest ?? 'txdigest123',
+      effects: { checkpoint: { sequenceNumber: opts.checkpoint ?? 100 } },
+    },
   };
 }
 
-describe('SuiCheckpointService.processCheckpoint', () => {
-  let suiService: SuiService;
-  let checkpointService: SuiCheckpointService;
-  let mockCallback: jest.Mock;
+function page(nodes: any[], next?: string) {
+  return {
+    data: {
+      events: { pageInfo: { hasNextPage: next !== undefined, endCursor: next ?? null }, nodes },
+    },
+  };
+}
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        SuiService,
-        SuiCheckpointService,
-        { provide: ConfigService, useValue: makeConfigService() },
-        { provide: MetricsService, useValue: new MetricsService() },
-      ],
-    }).compile();
+function watermark(seq: number) {
+  return { data: { checkpoint: { sequenceNumber: seq } } };
+}
 
-    suiService = module.get<SuiService>(SuiService);
-    checkpointService = module.get<SuiCheckpointService>(SuiCheckpointService);
-    suiService.onModuleInit();
-
-    mockCallback = jest.fn().mockResolvedValue(undefined);
-    checkpointService.setOnEventCallback(mockCallback);
-  });
-
-  const LZ_PKG = '0xa4420716d875fa323c5d543876d03979607dea3c428818566d25d82fea6f6656';
-  const EVENT_TYPE = `${LZ_PKG}::lz_receiver::IntentReceived`;
-
-  function makeCheckpoint(events: any[]) {
-    return {
-      transactions: [
-        {
-          digest: 'txdigest123',
-          events: { events },
-        },
-      ],
-    };
+function makeService(responses: any[], opts: { fullnodeCheckpoint?: string | Error } = {}) {
+  const query = jest.fn();
+  for (const r of responses) {
+    if (r instanceof Error) query.mockRejectedValueOnce(r);
+    else query.mockResolvedValueOnce(r);
   }
+  const fullnode = opts.fullnodeCheckpoint ?? '0';
+  const sui = {
+    getLzPackageId: jest.fn().mockReturnValue(LZ_PKG),
+    getGraphQLClient: jest.fn().mockReturnValue({ query }),
+    getCheckpoint:
+      fullnode instanceof Error
+        ? jest.fn().mockRejectedValue(fullnode)
+        : jest.fn().mockResolvedValue(fullnode),
+  } as unknown as SuiService;
+  const metrics = { setCheckpointCursorLag: jest.fn() } as unknown as MetricsService;
+  const svc = new SuiCheckpointService(sui, metrics);
+  const callback = jest.fn().mockResolvedValue(undefined);
+  svc.setOnEventCallback(callback);
+  return { svc, query, callback, metrics };
+}
 
-  // Build an event `json` field in the gRPC protobuf Value shape that
-  // ledgerService/subscriptionService return. M3 (#238): the event carries the
-  // committed reference (committed_blob_id u256, size u32, encoding_type u8,
-  // storage_epochs u32, deadline u64) instead of the in-band payload. Byte
-  // vectors are base64 stringValue, u32/u8 numberValue, u64/u256 stringValue.
-  function eventJson(fields: {
-    intent_id: number[];
-    committed_blob_id?: string;
-    size?: number;
-    encoding_type?: number;
-    storage_epochs?: number;
-    deadline?: string;
-    src_eid: number;
-    nonce: string;
-  }) {
-    const b64 = (bytes: number[]) => Buffer.from(bytes).toString('base64');
-    return {
-      kind: {
-        structValue: {
-          fields: {
-            intent_id: { kind: { stringValue: b64(fields.intent_id) } },
-            committed_blob_id: { kind: { stringValue: fields.committed_blob_id ?? '0' } },
-            size: { kind: { numberValue: fields.size ?? 0 } },
-            encoding_type: { kind: { numberValue: fields.encoding_type ?? 0 } },
-            storage_epochs: { kind: { numberValue: fields.storage_epochs ?? 0 } },
-            deadline: { kind: { stringValue: fields.deadline ?? '0' } },
-            src_eid: { kind: { numberValue: fields.src_eid } },
-            nonce: { kind: { stringValue: fields.nonce } },
-          },
-        },
-      },
-    };
-  }
+const written = () => (writeFileSync as jest.Mock).mock.calls.map((c) => c[1]);
 
-  it('should invoke callback for matching IntentReceived events', async () => {
+beforeEach(() => {
+  (writeFileSync as jest.Mock).mockReset();
+});
+
+describe('SuiCheckpointService.toLzEvent', () => {
+  const { svc } = makeService([]);
+
+  it('decodes every IntentReceived field', () => {
     const intentBytes = Array.from({ length: 32 }, (_, i) => i);
-    const checkpoint = makeCheckpoint([
-      {
-        eventType: EVENT_TYPE,
-        json: eventJson({
-          intent_id: intentBytes,
-          committed_blob_id: '123',
-          size: 3,
-          storage_epochs: 12,
-          deadline: '1700000000',
-          src_eid: 40161,
-          nonce: '1',
-        }),
-      },
-    ]);
+    const event = svc.toLzEvent(
+      eventNode({
+        intent_id: intentBytes,
+        committed_blob_id: '123',
+        size: 3,
+        storage_epochs: 12,
+        deadline: '1700000000',
+        src_eid: 40161,
+        nonce: '7',
+      }),
+    );
 
-    await checkpointService.processCheckpoint(checkpoint, 100n);
-
-    expect(mockCallback).toHaveBeenCalledTimes(1);
-    const event = mockCallback.mock.calls[0][0];
-    expect(event.intentId).toMatch(/^0x[0-9a-f]{64}$/);
-    expect(event.committedBlobId).toBe('123');
-    expect(event.size).toBe(3);
+    expect(event).not.toBeNull();
+    expect(event!.intentId).toBe('0x' + Buffer.from(intentBytes).toString('hex'));
+    expect(event!.committedBlobId).toBe('123');
+    expect(event!.size).toBe(3);
     // The committed storage duration drives how long the relayer stores the blob.
-    expect(event.storageEpochs).toBe(12);
-    expect(event.deadline).toBe(1700000000n);
-    expect(event.srcEid).toBe(40161);
+    expect(event!.storageEpochs).toBe(12);
+    expect(event!.deadline).toBe(1700000000n);
+    expect(event!.srcEid).toBe(40161);
+    expect(event!.nonce).toBe(7n);
     // The delivery tx digest rides along as the "Delivered to Sui" proof.
-    expect(event.deliveryDigest).toBe('txdigest123');
+    expect(event!.deliveryDigest).toBe('txdigest123');
   });
 
-  it('should skip events with non-matching event type', async () => {
-    const checkpoint = makeCheckpoint([
-      {
-        eventType: `${LZ_PKG}::lz_receiver::ProofSent`,
-        json: eventJson({ intent_id: [1], src_eid: 1, nonce: '0' }),
-      },
-    ]);
-
-    await checkpointService.processCheckpoint(checkpoint, 100n);
-
-    expect(mockCallback).not.toHaveBeenCalled();
+  it('keeps a u256 committed_blob_id exact', () => {
+    const big = '90681048982585485449125370236772004111099969887055704919568511339232268550915';
+    expect(svc.toLzEvent(eventNode({ committed_blob_id: big }))!.committedBlobId).toBe(big);
   });
 
-  it('should skip events with no json value', async () => {
-    const checkpoint = makeCheckpoint([
-      {
-        eventType: EVENT_TYPE,
-        json: null,
-      },
-    ]);
-
-    await checkpointService.processCheckpoint(checkpoint, 100n);
-
-    expect(mockCallback).not.toHaveBeenCalled();
+  it('returns null without json contents', () => {
+    expect(svc.toLzEvent({ contents: { json: null } })).toBeNull();
+    expect(svc.toLzEvent({})).toBeNull();
   });
 
-  it('should skip events whose struct is missing intent_id', async () => {
-    const checkpoint = makeCheckpoint([
-      {
-        eventType: EVENT_TYPE,
-        json: { kind: { structValue: { fields: {} } } },
-      },
-    ]);
-
-    await checkpointService.processCheckpoint(checkpoint, 100n);
-
-    expect(mockCallback).not.toHaveBeenCalled();
-  });
-
-  it('should decode base64-encoded byte fields', async () => {
-    const intentBytes = Array.from({ length: 32 }, () => 0xab);
-    const checkpoint = makeCheckpoint([
-      {
-        eventType: EVENT_TYPE,
-        json: eventJson({
-          intent_id: intentBytes,
-          committed_blob_id: '456',
-          size: 2,
-          src_eid: 40378,
-          nonce: '5',
-        }),
-      },
-    ]);
-
-    await checkpointService.processCheckpoint(checkpoint, 200n);
-
-    expect(mockCallback).toHaveBeenCalledTimes(1);
-    const event = mockCallback.mock.calls[0][0];
-    expect(event.srcEid).toBe(40378);
-    expect(event.committedBlobId).toBe('456');
-    expect(event.size).toBe(2);
-    expect(event.intentId).toBe('0x' + 'ab'.repeat(32));
-  });
-
-  it('should not invoke callback when none is registered', async () => {
-    checkpointService.setOnEventCallback(undefined as any);
-    (checkpointService as any).onEventCallback = undefined;
-
-    const intentBytes = Array.from({ length: 32 }, () => 0);
-    const checkpoint = makeCheckpoint([
-      {
-        eventType: EVENT_TYPE,
-        json: eventJson({ intent_id: intentBytes, src_eid: 1, nonce: '0' }),
-      },
-    ]);
-
-    // Should not throw
-    await checkpointService.processCheckpoint(checkpoint, 100n);
-  });
-
-  it('should handle checkpoint with no transactions', async () => {
-    await checkpointService.processCheckpoint({}, 100n);
-    expect(mockCallback).not.toHaveBeenCalled();
+  it('returns null when intent_id is missing', () => {
+    const node = eventNode();
+    delete (node.contents.json as any).intent_id;
+    expect(svc.toLzEvent(node)).toBeNull();
   });
 });
 
-describe('SuiCheckpointService cursor lag', () => {
-  it('reports the gap between the latest checkpoint and the cursor', async () => {
-    const mockSui = {
-      getCheckpoint: jest.fn().mockResolvedValue('105'),
-      getClient: jest.fn().mockReturnValue({
-        ledgerService: {
-          getCheckpoint: jest.fn().mockResolvedValue({ response: { checkpoint: undefined } }),
-        },
-      }),
-      getLzPackageId: jest.fn().mockReturnValue('0xlz'),
-    } as unknown as SuiService;
-    const metrics = { setCheckpointCursorLag: jest.fn() } as unknown as MetricsService;
+describe('SuiCheckpointService.poll', () => {
+  it('delivers events in order and advances the cursor to the watermark', async () => {
+    const { svc, query, callback } = makeService([
+      watermark(200),
+      page([
+        eventNode({ nonce: '1' }, { checkpoint: 150 }),
+        eventNode({ nonce: '2' }, { checkpoint: 160 }),
+      ]),
+    ]);
 
-    const svc = new SuiCheckpointService(mockSui, metrics);
+    await svc.poll(100n);
 
-    await (svc as any).backfill(100n);
+    expect(callback.mock.calls.map((c) => c[0].nonce)).toEqual([1n, 2n]);
+    expect(written()).toEqual(['200']);
+    // Range is (cursor, watermark]: afterCheckpoint and beforeCheckpoint are exclusive.
+    expect(query.mock.calls[1][0].variables).toMatchObject({
+      type: `${LZ_PKG}::lz_receiver::IntentReceived`,
+      afterCheckpoint: 100,
+      beforeCheckpoint: 201,
+      after: null,
+    });
+  });
+
+  it('follows pagination and checkpoints progress between pages', async () => {
+    const { svc, query, callback } = makeService([
+      watermark(500),
+      page(
+        [
+          eventNode({ nonce: '1' }, { checkpoint: 150 }),
+          eventNode({ nonce: '2' }, { checkpoint: 300 }),
+        ],
+        'c1',
+      ),
+      page([eventNode({ nonce: '3' }, { checkpoint: 300 })]),
+    ]);
+
+    await svc.poll(100n);
+
+    expect(callback).toHaveBeenCalledTimes(3);
+    expect(query.mock.calls[2][0].variables.after).toBe('c1');
+    // Checkpoint 300 may continue on the next page, so mid-way progress stops at 299.
+    expect(written()).toEqual(['299', '500']);
+  });
+
+  it('does not query events when already at the watermark', async () => {
+    const { svc, query, callback } = makeService([watermark(100)]);
+
+    await svc.poll(100n);
+
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(callback).not.toHaveBeenCalled();
+    expect(written()).toEqual([]);
+  });
+
+  it('advances past a range with no events', async () => {
+    const { svc } = makeService([watermark(900), page([])]);
+
+    await svc.poll(100n);
+
+    expect(written()).toEqual(['900']);
+  });
+
+  it('leaves the cursor untouched when a page fails', async () => {
+    const { svc } = makeService([watermark(500), new Error('Service Unavailable')]);
+
+    await expect(svc.poll(100n)).rejects.toThrow('Service Unavailable');
+    expect(written()).toEqual([]);
+  });
+
+  it('does not advance past an event whose callback threw', async () => {
+    const { svc, callback } = makeService([
+      watermark(500),
+      page([eventNode({}, { checkpoint: 150 })]),
+    ]);
+    callback.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(svc.poll(100n)).rejects.toThrow('db down');
+    expect(written()).toEqual([]);
+  });
+
+  it('treats GraphQL errors as a failed pass', async () => {
+    const { svc } = makeService([{ errors: [{ message: 'rate limited' }] }]);
+
+    await expect(svc.poll(100n)).rejects.toThrow('GraphQL error: rate limited');
+    expect(written()).toEqual([]);
+  });
+
+  it('reports lag against the fullnode checkpoint', async () => {
+    const { svc, metrics } = makeService([watermark(100)], { fullnodeCheckpoint: '105' });
+
+    await svc.poll(100n);
 
     expect(metrics.setCheckpointCursorLag).toHaveBeenCalledWith(5);
+  });
+
+  it('keeps polling when the fullnode lag read fails', async () => {
+    const { svc, callback } = makeService(
+      [watermark(200), page([eventNode({}, { checkpoint: 150 })])],
+      {
+        fullnodeCheckpoint: new Error('UNAVAILABLE'),
+      },
+    );
+
+    await svc.poll(100n);
+
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(written()).toEqual(['200']);
   });
 });
