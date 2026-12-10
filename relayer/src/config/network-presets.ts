@@ -33,6 +33,8 @@ export const TESTNET_PRESET = {
   SOLANA_LZ_SUI_PEER: '0xbaa795269923a56b3159e974ca05350318bcb6e629aea618d01fc496543efee5',
   SUI_NETWORK: 'testnet',
   SUI_GRPC_URL: 'https://sui-testnet.mystenlabs.com',
+  /** Sui GraphQL endpoint, used to page IntentReceived events (#563). */
+  SUI_GRAPHQL_URL: 'https://graphql.testnet.sui.io/graphql',
   /** Sui -> origin return-leg LayerZero fee estimate, calibrated on testnet. */
   QUOTE_RETURN_LZ_FEE_MIST: '1760000000',
   BREAK_EVEN_GUARD_ENABLED: 'false',
@@ -57,6 +59,7 @@ export const MAINNET_REQUIRED_KEYS = [
   'EVM_DST_EID',
   'EVM_CHAIN_ID',
   'SUI_GRPC_URL',
+  'SUI_GRAPHQL_URL',
   'QUOTE_RETURN_LZ_FEE_MIST',
 ] as const;
 
@@ -136,7 +139,13 @@ export function mainnetConsistencyErrors(cfg: Record<string, unknown>): string[]
     errors.push(`SUI_NETWORK=${String(cfg.SUI_NETWORK)} but NETWORK=mainnet`);
   }
 
-  for (const key of ['EVM_RPC_URL', 'SUI_GRPC_URL', 'SOLANA_RPC_URL', 'WALRUS_RELAY_URL']) {
+  for (const key of [
+    'EVM_RPC_URL',
+    'SUI_GRPC_URL',
+    'SUI_GRAPHQL_URL',
+    'SOLANA_RPC_URL',
+    'WALRUS_RELAY_URL',
+  ]) {
     const v = cfg[key];
     if (typeof v !== 'string') continue;
     // RPC keys may hold a comma-separated failover list (#524): check every URL.
