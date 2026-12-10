@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.19.0 (2026-12-10)
+
+### Features
+
+- feat(relayer): expose a lazily created Sui GraphQL client
+- feat(relayer): add SUI_GRAPHQL_URL config for event intake
+
+### Bug Fixes
+
+- fix(relayer): page IntentReceived via GraphQL instead of scanning checkpoints
+
 ## 0.18.1 (2026-11-19)
 
 ### Bug Fixes
