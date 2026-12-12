@@ -212,6 +212,7 @@ class FakePool implements PgQueryable {
       app_id: null,
       stored_at: null,
       ledgered: false,
+      walrus_resume: null,
       last_error: null,
       created_at: now,
       updated_at: now,
@@ -311,6 +312,10 @@ class FakePool implements PgQueryable {
       r.walrus_blob_id = params[2] as string;
       r.end_epoch = params[3] as number;
       r.updated_at = params[4] as number;
+      r.walrus_resume = null;
+    } else if (sql.includes('walrus_resume = $2')) {
+      r.walrus_resume = params[1] as string | null;
+      r.updated_at = params[2] as number;
     } else if (sql.includes('store_digest = $2')) {
       r.store_digest = params[1] as string;
       r.stored_at = params[2] as number;
@@ -474,6 +479,23 @@ describe('StagedIntentStore', () => {
     const post = (await store.get('0xpost'))!.createdAt;
     const due = await store.claimForByteRecovery(post + GRACE + 1, GRACE, 10);
     expect(due.map((c) => c.intentId)).not.toContain('0xpost');
+  });
+
+  it('keeps a Walrus resume checkpoint until the upload is persisted (#568)', async () => {
+    const store = new StagedIntentStore(new FakePool());
+    await store.markReceived('0xr', RX);
+
+    await store.persistWalrusResume('0xr', '{"step":"registered"}');
+    expect((await store.get('0xr'))?.walrusResume).toBe('{"step":"registered"}');
+
+    await store.persistWalrusResume('0xr', null);
+    expect((await store.get('0xr'))?.walrusResume).toBeUndefined();
+
+    await store.persistWalrusResume('0xr', '{"step":"uploaded"}');
+    await store.persistUpload('0xr', { walrusObjectId: '0xobj', walrusBlobId: 'wb', endEpoch: 9 });
+    const row = await store.get('0xr');
+    expect(row?.walrusObjectId).toBe('0xobj');
+    expect(row?.walrusResume).toBeUndefined();
   });
 
   it('is order-independent: received event before bytes still ends up ready-shaped', async () => {

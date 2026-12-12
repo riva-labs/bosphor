@@ -254,7 +254,7 @@ groups:
       # WAL for storage). Rows are kept and retried, never dead-lettered, but no
       # intent can complete until the operator funds the wallet.
       - alert: BosphorRelayerStoreBlocked
-        expr: increase(bosphor_relayer_store_blocked_total[15m]) >= 1
+        expr: increase(bosphor_relayer_store_blocked_total{reason=~"insufficient_gas|insufficient_wal"}[15m]) >= 1
         for: 0m
         labels:
           severity: critical
@@ -266,6 +266,24 @@ groups:
             ({{ $labels.reason }}). Intents stay queued with their bytes intact
             and do not consume store attempts.
           fix: "Fund the relayer Sui address (SUI for gas, WAL for storage). Intents resume automatically once funded."
+
+      # Walrus itself is rejecting writes (upload relay timing out, storage nodes
+      # refusing slivers). Stores are held, not dead-lettered, and resume the
+      # registered blob without paying again once Walrus recovers (#568). Intents
+      # that are still blocked at their deadline expire and the escrow refunds.
+      - alert: BosphorWalrusUnavailable
+        expr: increase(bosphor_relayer_store_blocked_total{reason="walrus_unavailable"}[15m]) >= 3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Walrus is not accepting writes ({{ $labels.job }})"
+          description: >-
+            {{ $value | printf "%.0f" }} store attempt(s) in the last 15m failed
+            because Walrus was unavailable. Intents are queued with their bytes
+            and retry automatically; nothing is being paid twice.
+          fix: >-
+            Usually an upstream Walrus outage (check the Walrus status channels). Confirm with docker logs on the relayer named in the job label ("Store blocked by a Walrus outage"). Nothing to do on our side unless WALRUS_RELAY_URL itself is wrong.
 
       # The blob is safe on Walrus and recorded on Sui, but its return proof could
       # not be delivered within the return-leg budget. Storage is not lost, but
