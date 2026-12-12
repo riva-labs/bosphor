@@ -96,7 +96,7 @@ export class MetricsService {
   // dead-letter: the row waits until the wallet is funded. Any increase pages.
   private readonly storeBlocked = new Counter({
     name: 'bosphor_relayer_store_blocked_total',
-    help: 'Store attempts blocked by an operator funding fault (row kept, retried)',
+    help: 'Store attempts blocked by an operator funding fault or a Walrus outage (row kept, retried)',
     labelNames: ['reason'] as const,
     registers: [this.registry],
   });
@@ -374,7 +374,7 @@ export class MetricsService {
   }
 
   /** Record a store blocked by an operator funding fault (no attempt consumed). */
-  recordStoreBlocked(reason: 'insufficient_gas' | 'insufficient_wal'): void {
+  recordStoreBlocked(reason: 'insufficient_gas' | 'insufficient_wal' | 'walrus_unavailable'): void {
     this.storeBlocked.inc({ reason });
   }
 

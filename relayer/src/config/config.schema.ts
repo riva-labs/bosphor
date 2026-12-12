@@ -230,6 +230,10 @@ export const configValidationSchema = Joi.object({
   STORE_BACKOFF_CAP_MS: Joi.number().integer().default(300000), // 5 min
   // Pre-store attempts (blob not yet on Walrus+Sui) before dead-lettering.
   MAX_STORE_ATTEMPTS: Joi.number().integer().min(1).default(8),
+  // Retry delay while Walrus itself is unavailable (#568). Such attempts are not
+  // counted toward MAX_STORE_ATTEMPTS; the row waits until Walrus recovers or
+  // its deadline passes (the reaper then expires it and the escrow refunds).
+  STORE_WALRUS_OUTAGE_BACKOFF_MS: Joi.number().integer().min(1000).default(60000),
   // Return-leg attempts (blob already stored) before alerting. The storage is
   // safe, so this never dead-letters; it keeps retrying and raises a metric.
   RETURN_MAX_ATTEMPTS: Joi.number().integer().min(1).default(20),
