@@ -28,7 +28,7 @@ const ROW_COLUMNS = `intent_id, committed_blob_id, size, deadline, src_eid, rece
               delivery_digest, (bytes IS NOT NULL) AS has_bytes, blob_id,
               walrus_object_id, walrus_blob_id, end_epoch, storage_epochs, store_digest, returned,
               state, attempts, next_attempt_at, last_error, created_at, updated_at,
-              claimed_by, lease_expires_at, app_id, stored_at, ledgered`;
+              claimed_by, lease_expires_at, app_id, stored_at, ledgered, walrus_resume`;
 
 /** Default claim lease: 10 minutes, 5x the per-attempt store timeout. */
 export const DEFAULT_LEASE_MS = 600_000;
@@ -132,6 +132,10 @@ export class StagedIntentStore {
     // Nullable: rows recorded before it existed read as "no epochs" (legacy),
     // which the store path resolves to WALRUS_STORE_EPOCHS and logs.
     await this.pool.query(`ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS storage_epochs INTEGER`);
+    // Additive migration: the last Walrus SDK write step (registered/uploaded) as
+    // JSON, so a retried upload resumes it instead of registering and paying for
+    // a second blob (#568). Cleared once the upload is persisted.
+    await this.pool.query(`ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS walrus_resume TEXT`);
     // Drives the claim/drain query: active rows that are due, oldest first.
     await this.pool.query(
       `CREATE INDEX IF NOT EXISTS ${TABLE}_drain_idx ON ${TABLE} (state, next_attempt_at, created_at)`,
@@ -365,11 +369,24 @@ export class StagedIntentStore {
     return raw ?? undefined;
   }
 
+  /**
+   * Persist a partial Walrus write (the SDK's last completed step, as JSON) so a
+   * retry resumes it rather than registering and paying for a new blob. Pass
+   * null to discard a checkpoint that can no longer be resumed.
+   */
+  async persistWalrusResume(intentId: string, resume: string | null): Promise<void> {
+    await this.pool.query(
+      `UPDATE ${TABLE} SET walrus_resume = $2, updated_at = $3 WHERE intent_id = $1`,
+      [intentId, resume, Date.now()],
+    );
+  }
+
   /** Persist a successful Walrus upload so a retry never re-uploads (no double WAL). */
   async persistUpload(intentId: string, up: UploadResult): Promise<void> {
     await this.pool.query(
       `UPDATE ${TABLE}
-          SET walrus_object_id = $2, walrus_blob_id = $3, end_epoch = $4, updated_at = $5
+          SET walrus_object_id = $2, walrus_blob_id = $3, end_epoch = $4, updated_at = $5,
+              walrus_resume = NULL
         WHERE intent_id = $1`,
       [intentId, up.walrusObjectId, up.walrusBlobId, up.endEpoch, Date.now()],
     );
@@ -589,6 +606,7 @@ export class StagedIntentStore {
       appId: str(row.app_id),
       storedAt: num(row.stored_at),
       ledgered: Boolean(row.ledgered),
+      walrusResume: str(row.walrus_resume),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     };
