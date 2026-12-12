@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.19.0 (2026-12-12)
+
+### Features
+
+- feat(relayer): persist a Walrus write checkpoint per staged intent
+
+### Bug Fixes
+
+- fix(relayer): hold stores during a Walrus outage instead of dead-lettering
+- fix(relayer): resume a registered Walrus blob instead of paying again
+
 ## 0.18.1 (2026-11-19)
 
 ### Bug Fixes
