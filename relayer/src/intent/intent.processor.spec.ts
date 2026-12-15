@@ -11,6 +11,7 @@ jest.mock('@solana/web3.js', () => ({
   sendAndConfirmTransaction: jest.fn(),
 }));
 
+import { WalrusUnavailableError } from '../walrus/walrus.service';
 import { IntentProcessor } from './intent.processor';
 import { StagedIntentRow } from '../staged/staged-intent.types';
 
@@ -62,6 +63,7 @@ function build(
     markReceived: jest.fn().mockResolvedValue({ recorded: true }),
     drainDue: jest.fn().mockResolvedValue(rows),
     fetchBytes: jest.fn().mockResolvedValue(Buffer.from('hello')),
+    persistWalrusResume: jest.fn().mockResolvedValue(undefined),
     persistUpload: jest.fn().mockResolvedValue(undefined),
     persistStore: jest.fn().mockResolvedValue(undefined),
     markReturned: jest.fn().mockResolvedValue(undefined),
@@ -448,7 +450,7 @@ describe('IntentProcessor durable queue', () => {
     await proc.tick();
 
     expect(walrus.resolveStoreEpochs).toHaveBeenCalledWith(12);
-    expect(walrus.upload).toHaveBeenCalledWith(expect.any(Buffer), 12);
+    expect(walrus.upload).toHaveBeenCalledWith(expect.any(Buffer), 12, expect.anything());
   });
 
   it('prices the break-even guard for the same epochs the store uses', async () => {
@@ -475,7 +477,7 @@ describe('IntentProcessor durable queue', () => {
     await proc.tick();
 
     expect(breakEven.check).toHaveBeenCalledWith(expect.objectContaining({ epochs: 20 }));
-    expect(walrus.upload).toHaveBeenCalledWith(expect.any(Buffer), 20);
+    expect(walrus.upload).toHaveBeenCalledWith(expect.any(Buffer), 20, expect.anything());
     // The reconciler books the P&L from that same-epochs guard cost.
     expect(reconciler.recordCompletion).toHaveBeenCalledWith('0xintent', {
       collectedUsd: 2,
@@ -509,7 +511,7 @@ describe('IntentProcessor durable queue', () => {
     await proc.tick();
 
     expect(walrus.resolveStoreEpochs).toHaveBeenCalledWith(undefined);
-    expect(walrus.upload).toHaveBeenCalledWith(expect.any(Buffer), 5);
+    expect(walrus.upload).toHaveBeenCalledWith(expect.any(Buffer), 5, expect.anything());
   });
 
   it('reads the committed epochs from Sui for a row recorded before they were persisted', async () => {
@@ -519,7 +521,7 @@ describe('IntentProcessor durable queue', () => {
 
     expect(suiLz.readCommittedStorageEpochs).toHaveBeenCalledWith('0xintent');
     expect(walrus.resolveStoreEpochs).toHaveBeenCalledWith(12);
-    expect(walrus.upload).toHaveBeenCalledWith(expect.any(Buffer), 12);
+    expect(walrus.upload).toHaveBeenCalledWith(expect.any(Buffer), 12, expect.anything());
   });
 
   it('never dead-letters an already uploaded row when the epoch cap moved', async () => {
@@ -800,6 +802,62 @@ describe('IntentProcessor durable queue', () => {
       expect(staged.markDead).not.toHaveBeenCalled();
       expect(staged.reschedule.mock.calls[0][1]).toBe(1);
       expect(metrics.recordStoreBlocked).toHaveBeenCalledWith('insufficient_gas');
+    });
+  });
+
+  describe('Walrus outages (#568)', () => {
+    const outage = () =>
+      new WalrusUnavailableError(
+        Object.assign(new Error('The operation was aborted due to timeout'), {
+          name: 'TimeoutError',
+        }),
+      );
+
+    it('never dead-letters at max attempts, retries on the outage delay, then stores', async () => {
+      const { proc, staged, metrics, walrus } = build([makeRow({ attempts: 7 })], {
+        MAX_STORE_ATTEMPTS: 8,
+        STORE_WALRUS_OUTAGE_BACKOFF_MS: 60000,
+      });
+      walrus.upload.mockRejectedValueOnce(outage());
+      const before = Date.now();
+      await proc.tick();
+
+      expect(staged.markDead).not.toHaveBeenCalled();
+      expect(staged.freeBytes).not.toHaveBeenCalled();
+      expect(metrics.recordDeadLetter).not.toHaveBeenCalled();
+      const [id, attempts, nextAt, lastErr] = staged.reschedule.mock.calls[0];
+      expect(id).toBe('0xintent');
+      expect(attempts).toBe(7); // not consumed
+      expect(nextAt).toBeGreaterThanOrEqual(before + 60000);
+      expect(lastErr).toContain('Walrus unavailable');
+      expect(metrics.recordStoreBlocked).toHaveBeenCalledWith('walrus_unavailable');
+
+      // Walrus is back: the same row stores end to end.
+      await proc.tick();
+      expect(staged.markDone).toHaveBeenCalledWith('0xintent');
+    });
+
+    it('passes the saved checkpoint to the upload and persists new ones', async () => {
+      const saved = '{"step":"registered","blobObjectId":"0xreg"}';
+      const { proc, staged, walrus } = build([makeRow({ walrusResume: saved })]);
+      await proc.tick();
+
+      const checkpoint = walrus.upload.mock.calls[0][2];
+      expect(checkpoint.resume).toBe(saved);
+      await checkpoint.save('{"step":"uploaded"}');
+      expect(staged.persistWalrusResume).toHaveBeenCalledWith('0xintent', '{"step":"uploaded"}');
+    });
+
+    it('still counts and dead-letters an ordinary upload failure', async () => {
+      const { proc, staged, metrics, walrus } = build([makeRow({ attempts: 7 })], {
+        MAX_STORE_ATTEMPTS: 8,
+      });
+      walrus.upload.mockRejectedValueOnce(new Error('blob encoding failed'));
+      await proc.tick();
+
+      expect(staged.markDead).toHaveBeenCalled();
+      expect(metrics.recordDeadLetter).toHaveBeenCalledWith('pre_store');
+      expect(metrics.recordStoreBlocked).not.toHaveBeenCalled();
     });
   });
 

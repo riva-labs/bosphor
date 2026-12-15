@@ -50,6 +50,11 @@ export interface StagedIntentRow {
   walrusBlobId?: string;
   endEpoch?: number;
   /**
+   * The Walrus SDK's last completed write step (JSON) for an upload that has not
+   * finished. A retry resumes it so the blob is not registered and paid twice.
+   */
+  walrusResume?: string;
+  /**
    * Committed storage duration in Walrus epochs from the IntentReceived event.
    * Undefined on legacy rows recorded before the column existed.
    */

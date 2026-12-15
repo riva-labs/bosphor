@@ -127,7 +127,7 @@ Throughput numbers only matter if the relayer never loses or double-pays for an 
 | Claim lease (`claimed_by`, `lease_expires_at`, `FOR UPDATE SKIP LOCKED`) | Concurrent relayer processes get disjoint rows; a crashed holder's rows become claimable again after the lease (10 min default) |
 | Per-step idempotency (`walrus_object_id`, `store_digest`, `returned`) | A retry re-runs only unfinished steps: never a second Walrus upload (no double WAL spend) or a second Sui record |
 | Per-attempt timeout (`STORE_ATTEMPT_TIMEOUT_MS`) | A hung call is abandoned and rescheduled; the in-process slot is held until it truly settles, so it is never driven twice at once |
-| Pre-store retry cap (`MAX_STORE_ATTEMPTS`, exponential backoff) | A blob that cannot be stored is dead-lettered after the cap, bytes freed, `bosphor_relayer_store_dead_letter_total{phase="pre_store"}` incremented |
+| Pre-store retry cap (`MAX_STORE_ATTEMPTS`, exponential backoff) | A blob that cannot be stored is dead-lettered after the cap, bytes freed, `bosphor_relayer_store_dead_letter_total{phase="pre_store"}` incremented. Walrus outages and relayer funding faults are held instead and do not count toward the cap |
 | Return-leg retry cap (`RETURN_MAX_ATTEMPTS`) | Once the blob is stored, the proof return retries up to the cap, then only the return is dead-lettered (`phase="return"`). Storage is never lost, and the origin escrow refunds the payer after its deadline |
 | Break-even guard (M4, `BREAK_EVEN_GUARD_ENABLED`) | Before any WAL spend, the relayer checks that the escrow covers the live cost; if not it skips, and the payer is refunded on-chain |
 | Backpressure (`MAX_STAGED_BYTES`) | Ingest returns `503` with `Retry-After` instead of buffering without bound |

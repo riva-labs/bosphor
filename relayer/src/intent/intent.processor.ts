@@ -15,7 +15,7 @@ import { SuiCheckpointService } from '../chain/sui/sui-checkpoint.service';
 import { SuiLzService } from '../chain/sui/sui-lz.service';
 import { WALRUS_MIN_EPOCHS } from '../walrus/store-epochs';
 import { SolanaService } from '../chain/solana/solana.service';
-import { WalrusService } from '../walrus/walrus.service';
+import { WalrusService, WalrusUnavailableError } from '../walrus/walrus.service';
 import { WalTopUpService } from '../walrus/wal-topup.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { IntentLifecycleStore } from '../lifecycle/intent-lifecycle.store';
@@ -74,6 +74,7 @@ export class IntentProcessor implements OnModuleInit, OnModuleDestroy {
   private readonly batchSize: number;
   private readonly backoffBaseMs: number;
   private readonly backoffCapMs: number;
+  private readonly walrusOutageBackoffMs: number;
   private readonly maxStoreAttempts: number;
   private readonly returnMaxAttempts: number;
   private readonly attemptTimeoutMs: number;
@@ -141,6 +142,7 @@ export class IntentProcessor implements OnModuleInit, OnModuleDestroy {
     this.backoffBaseMs = this.config.get<number>('STORE_BACKOFF_BASE_MS') ?? 2000;
     this.backoffCapMs = this.config.get<number>('STORE_BACKOFF_CAP_MS') ?? 300000;
     this.maxStoreAttempts = this.config.get<number>('MAX_STORE_ATTEMPTS') ?? 8;
+    this.walrusOutageBackoffMs = this.config.get<number>('STORE_WALRUS_OUTAGE_BACKOFF_MS') ?? 60000;
     this.returnMaxAttempts = this.config.get<number>('RETURN_MAX_ATTEMPTS') ?? 20;
     this.attemptTimeoutMs = this.config.get<number>('STORE_ATTEMPT_TIMEOUT_MS') ?? 120000;
     // A tick is presumed hung once it exceeds one full store attempt plus a
@@ -437,6 +439,22 @@ export class IntentProcessor implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
+      // Walrus itself is down (upload relay timing out, storage nodes refusing
+      // slivers). Not the intent's fault either: keep the row and its bytes, do
+      // not count the attempt, and retry on a fixed delay until Walrus recovers
+      // or the deadline passes (the reaper expires it; the escrow refunds). The
+      // registered blob is checkpointed, so a retry pays nothing again (#568).
+      if (err instanceof WalrusUnavailableError) {
+        const retryAt = Date.now() + this.walrusOutageBackoffMs;
+        await this.staged!.reschedule(intentId, row.attempts, retryAt, String(err));
+        this.metrics.recordStoreBlocked('walrus_unavailable');
+        this.logger.warn(
+          `[${intentId}] Store blocked by a Walrus outage; not counted as an attempt, ` +
+            `retrying in ${this.walrusOutageBackoffMs}ms: ${err}`,
+        );
+        return;
+      }
+
       if (err instanceof StoreError && err.phase === 'post') {
         // The blob is safe on Walrus + Sui. Retry the return leg, but CAP it:
         // retrying forever risks minting a fresh LZ outbound nonce on every
@@ -594,7 +612,12 @@ export class IntentProcessor implements OnModuleInit, OnModuleDestroy {
       if (!bytes) throw new Error('ready row has no bytes to upload');
       this.logger.log(`[${intentId}] Uploading ingested bytes to Walrus...`);
       const uploadStart = Date.now();
-      const info = await io.time(() => this.walrus.upload(bytes, storeEpochs));
+      const info = await io.time(() =>
+        this.walrus.upload(bytes, storeEpochs, {
+          resume: row.walrusResume,
+          save: (resume) => staged.persistWalrusResume(intentId, resume),
+        }),
+      );
       this.metrics.observeWalrusUpload((Date.now() - uploadStart) / 1000);
       await staged.persistUpload(intentId, {
         walrusObjectId: info.suiObjectId,

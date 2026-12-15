@@ -1,5 +1,13 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  ConnectionError,
+  ConnectionTimeoutError,
+  InternalServerError,
+  RateLimitError,
+  RetryableWalrusClientError,
+} from '@mysten/walrus';
+import type { WriteBlobStep } from '@mysten/walrus';
 import { SuiService } from '../chain/sui/sui.service';
 import { computeWalCost, WalrusSystemState } from './wal-cost.calculator';
 import { resolveStoreEpochs, StoreEpochsResolution } from './store-epochs';
@@ -20,6 +28,48 @@ export interface WalrusBlobInfo {
    * undefined as "unknown cost", never as zero.
    */
   walCostMist?: bigint;
+}
+
+/**
+ * Walrus itself could not take the write: the upload relay timed out or failed,
+ * or too few storage nodes accepted the slivers. Not the intent's fault, so the
+ * store queue keeps the row and retries later instead of spending attempts.
+ */
+export class WalrusUnavailableError extends Error {
+  constructor(readonly cause: unknown) {
+    super(`Walrus unavailable: ${String((cause as { message?: unknown })?.message ?? cause)}`);
+    this.name = 'WalrusUnavailableError';
+  }
+}
+
+/**
+ * Whether a writeBlob failure means Walrus (relay or storage nodes) is
+ * unreachable or degraded, as opposed to a problem with this write.
+ */
+export function isWalrusOutage(err: unknown): boolean {
+  if (
+    err instanceof RetryableWalrusClientError ||
+    err instanceof ConnectionError ||
+    err instanceof ConnectionTimeoutError ||
+    err instanceof InternalServerError ||
+    err instanceof RateLimitError
+  ) {
+    return true;
+  }
+  const e = err as { name?: unknown; message?: unknown } | null;
+  // The upload relay's own fetch timeout surfaces as a raw DOMException in Node.
+  if (e?.name === 'TimeoutError') return true;
+  return /Too many failures while writing blob|fetch failed/i.test(String(e?.message ?? ''));
+}
+
+/**
+ * Lets a retried upload resume a partial write. `resume` is the last checkpoint
+ * saved by `save`; `save` receives the SDK's step JSON after the blob is
+ * registered and after it is uploaded, or null to discard a stale checkpoint.
+ */
+export interface UploadCheckpoint {
+  resume?: string;
+  save: (resume: string | null) => Promise<void>;
 }
 
 @Injectable()
@@ -99,8 +149,17 @@ export class WalrusService implements OnModuleInit {
    * Store `data` on Walrus for `epochs` epochs. `epochs` is the intent's resolved
    * committed duration (see resolveStoreEpochs), never a global setting, so the
    * stored end epoch covers what the user committed and paid for.
+   *
+   * With a `checkpoint`, the write is resumable (#568): writeBlob registers and
+   * pays for the blob before uploading it, so a failed upload retried from
+   * scratch would register and pay again. The registered/uploaded step is saved
+   * and a retry continues from it. Outage failures throw WalrusUnavailableError.
    */
-  async upload(data: Buffer, epochs: number): Promise<WalrusBlobInfo> {
+  async upload(
+    data: Buffer,
+    epochs: number,
+    checkpoint?: UploadCheckpoint,
+  ): Promise<WalrusBlobInfo> {
     if (!Number.isInteger(epochs) || epochs < 1) {
       throw new Error(`Invalid Walrus store epochs: ${epochs}`);
     }
@@ -109,15 +168,6 @@ export class WalrusService implements OnModuleInit {
     const owner = this.sui.getAddress();
 
     this.logger.log(`Uploading ${data.length} bytes to Walrus via SDK for ${epochs} epochs...`);
-
-    const writeBlob = () =>
-      walrusClient.walrus.writeBlob({
-        blob: new Uint8Array(data),
-        deletable: true,
-        epochs,
-        signer,
-        owner,
-      });
 
     // The Walrus SDK caches system state (storage price, current epoch) and only
     // auto-refreshes it for readBlob, never for writeBlob. In a long-running
@@ -131,13 +181,33 @@ export class WalrusService implements OnModuleInit {
     // Reset the cache before every upload so the payment is always computed from
     // live on-chain state, eliminating the whole class regardless of signature.
     // reset() drops the cache + objectLoader; the cost is one extra systemState()
-    // fetch per upload, negligible at our cadence.
+    // fetch per upload, negligible at our cadence. Done before the resume check,
+    // which compares against the live epoch.
     walrusClient.walrus.reset();
+
+    // Updated as steps complete, so the stale-cache retry below also resumes.
+    let resume = await this.usableResume(checkpoint, epochs);
+    const onStep = async (step: WriteBlobStep) => {
+      if (step.step !== 'registered' && step.step !== 'uploaded') return;
+      resume = step;
+      await checkpoint?.save(JSON.stringify(step));
+    };
+    const writeBlob = () =>
+      walrusClient.walrus.writeBlob({
+        blob: new Uint8Array(data),
+        deletable: true,
+        epochs,
+        signer,
+        owner,
+        resume,
+        onStep,
+      });
 
     let result: Awaited<ReturnType<typeof writeBlob>>;
     try {
       result = await writeBlob();
     } catch (err) {
+      if (isWalrusOutage(err)) throw new WalrusUnavailableError(err);
       // Backstop: a rollover can still land in the window between the reset above
       // and the write. Retry once for that stale-cache signature only. writeBlob
       // is NOT idempotent: a late-stage failure (after the blob was registered
@@ -149,7 +219,12 @@ export class WalrusService implements OnModuleInit {
           `resetting SDK cache and retrying once: ${err}`,
       );
       walrusClient.walrus.reset();
-      result = await writeBlob();
+      try {
+        result = await writeBlob();
+      } catch (retryErr) {
+        if (isWalrusOutage(retryErr)) throw new WalrusUnavailableError(retryErr);
+        throw retryErr;
+      }
     }
 
     this.logger.log(`Walrus upload complete: blobId=${result.blobId}`);
@@ -166,6 +241,67 @@ export class WalrusService implements OnModuleInit {
       endEpoch: result.blobObject.storage.end_epoch,
       walCostMist,
     };
+  }
+
+  /**
+   * The saved checkpoint, if it can still complete this store. A registered blob
+   * covers the epochs it was registered for, counted from the epoch it was
+   * registered in. execute_store requires current epoch + committed epochs, so
+   * once a Walrus epoch passes the old registration falls short and would make
+   * execute_store abort after the WAL is spent. Such a checkpoint (or one whose
+   * object can no longer be read) is discarded, and the store registers afresh.
+   */
+  private async usableResume(
+    checkpoint: UploadCheckpoint | undefined,
+    epochs: number,
+  ): Promise<WriteBlobStep | undefined> {
+    if (!checkpoint?.resume) return undefined;
+    let step: WriteBlobStep;
+    try {
+      step = JSON.parse(checkpoint.resume) as WriteBlobStep;
+    } catch {
+      this.logger.warn('Discarding unparseable Walrus resume checkpoint');
+      await checkpoint.save(null);
+      return undefined;
+    }
+    if (step.step !== 'registered' && step.step !== 'uploaded') {
+      await checkpoint.save(null);
+      return undefined;
+    }
+
+    const walrusClient = this.sui.getWalrusClient();
+    let endEpoch: number;
+    let currentEpoch: number;
+    try {
+      const [blobObject, sys] = await Promise.all([
+        walrusClient.walrus.getBlobObject(step.blobObjectId),
+        walrusClient.walrus.systemState(),
+      ]);
+      endEpoch = Number(blobObject.storage.end_epoch);
+      currentEpoch = Number(sys.committee.epoch);
+    } catch (err) {
+      // An outage here must not discard a still-good registration.
+      if (isWalrusOutage(err)) throw new WalrusUnavailableError(err);
+      this.logger.warn(
+        `Discarding Walrus resume for blob object ${step.blobObjectId} (unreadable): ${err}`,
+      );
+      await checkpoint.save(null);
+      return undefined;
+    }
+
+    if (endEpoch < currentEpoch + epochs) {
+      this.logger.warn(
+        `Discarding Walrus resume for blob object ${step.blobObjectId}: it ends at epoch ` +
+          `${endEpoch}, but storing for ${epochs} epochs from epoch ${currentEpoch} needs ` +
+          `${currentEpoch + epochs}. Registering a new blob.`,
+      );
+      await checkpoint.save(null);
+      return undefined;
+    }
+    this.logger.log(
+      `Resuming Walrus write of blob object ${step.blobObjectId} from step "${step.step}" (no re-register)`,
+    );
+    return step;
   }
 
   /**

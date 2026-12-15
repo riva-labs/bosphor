@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import { WalrusService } from './walrus.service';
+import { NotEnoughBlobConfirmationsError } from '@mysten/walrus';
+import { WalrusService, WalrusUnavailableError, isWalrusOutage } from './walrus.service';
 import { SuiService } from '../chain/sui/sui.service';
 
 describe('WalrusService', () => {
@@ -10,6 +11,7 @@ describe('WalrusService', () => {
   let mockReset: jest.Mock;
   let mockSystemState: jest.Mock;
   let mockConfigGet: jest.Mock;
+  let mockGetBlobObject: jest.Mock;
 
   beforeEach(async () => {
     mockWriteBlob = jest.fn();
@@ -18,11 +20,17 @@ describe('WalrusService', () => {
     // fabricated zero. The cost-population test overrides this with live prices.
     mockSystemState = jest.fn().mockRejectedValue(new Error('no system state in test'));
     mockConfigGet = jest.fn((_key: string, defaultValue?: any) => defaultValue);
+    mockGetBlobObject = jest.fn();
 
     mockSui = {
       getAddress: jest.fn().mockReturnValue('0xrelayeraddr'),
       getWalrusClient: jest.fn().mockReturnValue({
-        walrus: { writeBlob: mockWriteBlob, reset: mockReset, systemState: mockSystemState },
+        walrus: {
+          writeBlob: mockWriteBlob,
+          reset: mockReset,
+          systemState: mockSystemState,
+          getBlobObject: mockGetBlobObject,
+        },
       }),
       getSigner: jest.fn().mockReturnValue('mock-signer'),
     };
@@ -72,6 +80,8 @@ describe('WalrusService', () => {
         epochs: 5,
         signer: 'mock-signer',
         owner: '0xrelayeraddr',
+        resume: undefined,
+        onStep: expect.any(Function),
       });
     });
 
@@ -239,6 +249,133 @@ describe('WalrusService', () => {
       // One proactive reset + one on the retry.
       expect(mockReset).toHaveBeenCalledTimes(2);
       expect(mockWriteBlob).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('resumable upload (#568)', () => {
+    const OK = { blobId: 'b', blobObject: { id: '0xobj', storage: { end_epoch: 20 } } };
+    const REGISTERED = {
+      step: 'registered',
+      blobId: 'b',
+      blobObjectId: '0xobj',
+      txDigest: 'reg-digest',
+      nonce: 'bm9uY2U=',
+    };
+
+    function checkpoint(resume?: object) {
+      return { resume: resume ? JSON.stringify(resume) : undefined, save: jest.fn() };
+    }
+
+    function liveEpoch(epoch: number) {
+      mockSystemState.mockResolvedValue({ committee: { epoch, n_shards: 1000 } });
+    }
+
+    it('saves the registered and uploaded steps, not encoded/certified', async () => {
+      mockWriteBlob.mockImplementation(async ({ onStep }) => {
+        await onStep({ step: 'encoded', blobId: 'b', rootHash: 'r', unencodedSize: 1 });
+        await onStep(REGISTERED);
+        await onStep({ ...REGISTERED, step: 'uploaded', certificate: 'cert' });
+        await onStep({ step: 'certified', blobId: 'b', blobObjectId: '0xobj', blobObject: {} });
+        return OK;
+      });
+      const cp = checkpoint();
+
+      await service.upload(Buffer.from('x'), 5, cp);
+
+      expect(cp.save.mock.calls.map((c) => JSON.parse(c[0]).step)).toEqual([
+        'registered',
+        'uploaded',
+      ]);
+    });
+
+    it('resumes a registration that still covers the committed epochs', async () => {
+      liveEpoch(10);
+      mockGetBlobObject.mockResolvedValue({ storage: { end_epoch: 15 } });
+      mockWriteBlob.mockResolvedValue(OK);
+      const cp = checkpoint(REGISTERED);
+
+      await service.upload(Buffer.from('x'), 5, cp);
+
+      expect(mockWriteBlob.mock.calls[0][0].resume).toEqual(REGISTERED);
+      expect(cp.save).not.toHaveBeenCalledWith(null);
+    });
+
+    it('discards a registration a Walrus epoch has made too short', async () => {
+      // Registered at epoch 10 for 5 epochs (ends 15); now epoch 11 needs 16, so
+      // execute_store would abort after the WAL is spent. Register afresh instead.
+      liveEpoch(11);
+      mockGetBlobObject.mockResolvedValue({ storage: { end_epoch: 15 } });
+      mockWriteBlob.mockResolvedValue(OK);
+      const cp = checkpoint(REGISTERED);
+
+      await service.upload(Buffer.from('x'), 5, cp);
+
+      expect(cp.save).toHaveBeenCalledWith(null);
+      expect(mockWriteBlob.mock.calls[0][0].resume).toBeUndefined();
+    });
+
+    it('discards a checkpoint whose blob object cannot be read', async () => {
+      liveEpoch(10);
+      mockGetBlobObject.mockRejectedValue(new Error('object deleted'));
+      mockWriteBlob.mockResolvedValue(OK);
+      const cp = checkpoint(REGISTERED);
+
+      await service.upload(Buffer.from('x'), 5, cp);
+
+      expect(cp.save).toHaveBeenCalledWith(null);
+      expect(mockWriteBlob.mock.calls[0][0].resume).toBeUndefined();
+    });
+
+    it('keeps the checkpoint when the resume check itself hits an outage', async () => {
+      mockGetBlobObject.mockRejectedValue(new NotEnoughBlobConfirmationsError('nodes down'));
+      const cp = checkpoint(REGISTERED);
+
+      await expect(service.upload(Buffer.from('x'), 5, cp)).rejects.toBeInstanceOf(
+        WalrusUnavailableError,
+      );
+      expect(cp.save).not.toHaveBeenCalled();
+      expect(mockWriteBlob).not.toHaveBeenCalled();
+    });
+
+    it('reports a relay timeout as WalrusUnavailableError', async () => {
+      const timeout = Object.assign(new Error('The operation was aborted due to timeout'), {
+        name: 'TimeoutError',
+      });
+      mockWriteBlob.mockRejectedValue(timeout);
+
+      await expect(service.upload(Buffer.from('x'), 5)).rejects.toBeInstanceOf(
+        WalrusUnavailableError,
+      );
+      expect(mockWriteBlob).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a storage node quorum failure as WalrusUnavailableError', async () => {
+      mockWriteBlob.mockRejectedValue(
+        new NotEnoughBlobConfirmationsError('Too many failures while writing blob b to nodes'),
+      );
+
+      await expect(service.upload(Buffer.from('x'), 5)).rejects.toBeInstanceOf(
+        WalrusUnavailableError,
+      );
+    });
+  });
+
+  describe('isWalrusOutage', () => {
+    it.each([
+      ['relay timeout', Object.assign(new Error('aborted'), { name: 'TimeoutError' })],
+      ['node quorum', new NotEnoughBlobConfirmationsError('x')],
+      ['network', new TypeError('fetch failed')],
+      ['quorum message', new Error('Too many failures while writing blob b to nodes')],
+    ])('treats %s as an outage', (_label, err) => {
+      expect(isWalrusOutage(err)).toBe(true);
+    });
+
+    it.each([
+      ['Move abort', new Error('MoveAbort ... 0x2::balance::split')],
+      ['WAL shortfall', new Error('Insufficient balance of 0x8::wal::WAL for owner 0x1')],
+      ['undefined', undefined],
+    ])('does not treat %s as an outage', (_label, err) => {
+      expect(isWalrusOutage(err)).toBe(false);
     });
   });
 
