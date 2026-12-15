@@ -82,6 +82,10 @@ export const configValidationSchema = Joi.object({
   // Sui fullnode gRPC endpoint. Public testnet node on testnet; required on mainnet.
   // Accepts a comma-separated failover list (first = primary, #524).
   SUI_GRPC_URL: presetString(rpcUrlList(), TESTNET_PRESET.SUI_GRPC_URL),
+  // Sui GraphQL endpoint. IntentReceived intake pages events here instead of
+  // scanning every checkpoint over gRPC (#563). Public testnet indexer on
+  // testnet; required on mainnet.
+  SUI_GRAPHQL_URL: presetString(Joi.string().uri(), TESTNET_PRESET.SUI_GRAPHQL_URL),
   SUI_RELAYER_KEY: Joi.string().required(),
   SUI_PACKAGE_ID: Joi.string().required(),
   SUI_CONFIG_ID: Joi.string().required(),

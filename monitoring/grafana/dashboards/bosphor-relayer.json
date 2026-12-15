@@ -1024,7 +1024,7 @@
           "format": "time_series",
           "editorMode": "code",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(to_timestamp(stored_at / 1000), $__interval, 0), CASE src_eid WHEN 30101 THEN 'ethereum' WHEN 30102 THEN 'bsc' WHEN 30106 THEN 'avalanche' WHEN 30109 THEN 'polygon' WHEN 30110 THEN 'arbitrum' WHEN 30111 THEN 'optimism' WHEN 30168 THEN 'solana' WHEN 30184 THEN 'base' WHEN 30378 THEN 'sui' WHEN 40161 THEN 'sepolia' WHEN 40168 THEN 'solana-devnet' WHEN 40231 THEN 'arbitrum-sepolia' WHEN 40232 THEN 'optimism-sepolia' WHEN 40245 THEN 'base-sepolia' WHEN 40378 THEN 'sui-testnet' ELSE COALESCE('eid-' || src_eid::text, 'unknown') END AS metric, count(*) AS value FROM storage_op_ledger WHERE stored_at >= $__unixEpochFrom()::bigint * 1000 AND stored_at < $__unixEpochTo()::bigint * 1000 GROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(ts, $__interval, 0), CASE src_eid WHEN 30101 THEN 'ethereum' WHEN 30102 THEN 'bsc' WHEN 30106 THEN 'avalanche' WHEN 30109 THEN 'polygon' WHEN 30110 THEN 'arbitrum' WHEN 30111 THEN 'optimism' WHEN 30168 THEN 'solana' WHEN 30184 THEN 'base' WHEN 30378 THEN 'sui' WHEN 40161 THEN 'sepolia' WHEN 40168 THEN 'solana-devnet' WHEN 40231 THEN 'arbitrum-sepolia' WHEN 40232 THEN 'optimism-sepolia' WHEN 40245 THEN 'base-sepolia' WHEN 40378 THEN 'sui-testnet' ELSE COALESCE('eid-' || src_eid::text, 'unknown') END AS metric, count(*) AS value FROM (SELECT to_timestamp(stored_at / 1000) AS ts, src_eid FROM storage_op_ledger WHERE stored_at >= $__unixEpochFrom()::bigint * 1000 AND stored_at < $__unixEpochTo()::bigint * 1000) ops GROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },

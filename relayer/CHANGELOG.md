@@ -1,15 +1,15 @@
 # Changelog
 
-## 0.19.0 (2026-12-12)
+## 0.19.0 (2026-12-10)
 
 ### Features
 
-- feat(relayer): persist a Walrus write checkpoint per staged intent
+- feat(relayer): expose a lazily created Sui GraphQL client
+- feat(relayer): add SUI_GRAPHQL_URL config for event intake
 
 ### Bug Fixes
 
-- fix(relayer): hold stores during a Walrus outage instead of dead-lettering
-- fix(relayer): resume a registered Walrus blob instead of paying again
+- fix(relayer): page IntentReceived via GraphQL instead of scanning checkpoints
 
 ## 0.18.1 (2026-11-19)
 

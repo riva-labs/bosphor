@@ -124,6 +124,24 @@ groups:
             reserve threshold. Storage payments will fail. Fund the relayer's Sui
             address with SUI.
 
+      # Relayer intake falling behind Sui. Intents only start once their
+      # IntentReceived event is read, so a lagging cursor delays every store and
+      # times out round-trips. Steady state is a few dozen checkpoints; 600 is
+      # ~2.5 min of Sui (#563).
+      - alert: BosphorRelayerIntakeLagging
+        expr: bosphor_relayer_checkpoint_cursor_lag > 600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Bosphor relayer is behind on Sui events ({{ $labels.job }})"
+          fix: >-
+            docker logs --tail 200 on the relayer named in the job label and look for "Event poll error". Check that SUI_GRAPHQL_URL is reachable and not rate limiting.
+          description: >-
+            The relayer's event cursor trails the Sui chain by {{ $value }}
+            checkpoints and has for 10m. New intents are picked up late and
+            round-trips may time out.
+
       # Relayer SUI exhaustion: every store pays Sui gas (~0.005 SUI budget), so
       # an empty wallet blocks every store. The WAL top-up swaps SUI for WAL, so
       # an empty SUI wallet also stops WAL refills: watch SUI directly.

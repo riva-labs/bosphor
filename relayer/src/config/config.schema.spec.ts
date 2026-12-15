@@ -20,6 +20,7 @@ const MAINNET_REQUIRED = {
   EVM_DST_EID: '30184',
   EVM_CHAIN_ID: '8453',
   SUI_GRPC_URL: 'https://fullnode.mainnet.sui.io',
+  SUI_GRAPHQL_URL: 'https://graphql.mainnet.sui.io/graphql',
   QUOTE_RETURN_LZ_FEE_MIST: '900000000',
 };
 
@@ -63,6 +64,7 @@ describe('config schema network presets', () => {
       expect(value.SOLANA_SRC_EID).toBe(40168);
       expect(value.SUI_NETWORK).toBe('testnet');
       expect(value.SUI_GRPC_URL).toBe('https://sui-testnet.mystenlabs.com');
+      expect(value.SUI_GRAPHQL_URL).toBe('https://graphql.testnet.sui.io/graphql');
       expect(value.QUOTE_RETURN_LZ_FEE_MIST).toBe('1760000000');
       expect(value.BREAK_EVEN_GUARD_ENABLED).toBe('false');
     });
@@ -122,16 +124,28 @@ describe('config schema network presets', () => {
       }
     });
 
-    it.each(['EVM_DST_EID', 'EVM_CHAIN_ID', 'SUI_GRPC_URL', 'QUOTE_RETURN_LZ_FEE_MIST'])(
-      'fails startup when %s is missing (no testnet fallback)',
-      (key) => {
-        const env: Record<string, string> = { ...BASE, ...MAINNET_REQUIRED };
-        delete env[key];
-        const { error } = validate(env);
-        expect(error).toBeDefined();
-        expect(error?.message).toContain(key);
-      },
-    );
+    it.each([
+      'EVM_DST_EID',
+      'EVM_CHAIN_ID',
+      'SUI_GRPC_URL',
+      'SUI_GRAPHQL_URL',
+      'QUOTE_RETURN_LZ_FEE_MIST',
+    ])('fails startup when %s is missing (no testnet fallback)', (key) => {
+      const env: Record<string, string> = { ...BASE, ...MAINNET_REQUIRED };
+      delete env[key];
+      const { error } = validate(env);
+      expect(error).toBeDefined();
+      expect(error?.message).toContain(key);
+    });
+
+    it('rejects a testnet Sui GraphQL endpoint in a mainnet config', () => {
+      const { error } = validate({
+        ...BASE,
+        ...MAINNET_REQUIRED,
+        SUI_GRAPHQL_URL: 'https://graphql.testnet.sui.io/graphql',
+      });
+      expect(error?.message).toMatch(/SUI_GRAPHQL_URL .* looks like a testnet/);
+    });
 
     it('lets the operator explicitly disable the break-even guard', () => {
       const { value } = validate({

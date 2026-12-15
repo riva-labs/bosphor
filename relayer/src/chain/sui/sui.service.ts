@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SuiGrpcClient } from '@mysten/sui/grpc';
+import { SuiGraphQLClient } from '@mysten/sui/graphql';
 import { Transaction } from '@mysten/sui/transactions';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
@@ -89,6 +90,7 @@ export interface SuiLzEvent {
 export class SuiService implements OnModuleInit {
   private readonly logger = new Logger(SuiService.name);
   private client!: SuiGrpcClient;
+  private graphqlClient?: SuiGraphQLClient;
   private walrusClient!: SuiGrpcClient & { walrus: import('@mysten/walrus').WalrusClient };
   private keypair!: Ed25519Keypair;
   private packageId!: string;
@@ -171,6 +173,20 @@ export class SuiService implements OnModuleInit {
 
   getClient(): SuiGrpcClient {
     return this.client;
+  }
+
+  /**
+   * GraphQL client for IntentReceived intake (#563). Created on first use so
+   * code paths that never read events do not need SUI_GRAPHQL_URL.
+   */
+  getGraphQLClient(): SuiGraphQLClient {
+    if (!this.graphqlClient) {
+      this.graphqlClient = new SuiGraphQLClient({
+        url: this.config.getOrThrow<string>('SUI_GRAPHQL_URL'),
+        network: this.config.get<'mainnet' | 'testnet'>('SUI_NETWORK', 'testnet'),
+      });
+    }
+    return this.graphqlClient;
   }
 
   getWalrusClient() {
