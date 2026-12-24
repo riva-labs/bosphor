@@ -16,17 +16,17 @@
     "@layerzerolabs/lz-v2-utilities": "^3.0.168",
     "@mysten/sui": "^2.39.1",
     "@mysten/walrus": "^1.2.39",
-    "@noble/hashes": "^2.4.0",
-    "@sentry/node": "^10.78.0",
+    "@noble/hashes": "^2.5.1",
+    "@sentry/node": "^10.78.2",
     "@solana/web3.js": "^1.99.0",
     "dotenv": "^17.4.2",
-    "ethers": "^6.17.0",
+    "ethers": "^6.18.0",
     "prom-client": "^15.1.3"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "jayson": {
