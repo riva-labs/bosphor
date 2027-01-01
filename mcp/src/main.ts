@@ -13,7 +13,7 @@ import { createApp } from './server.ts';
 import { PgStoreRepo } from './store-repo.ts';
 import { StoreService } from './store-service.ts';
 import type { IntentHop } from './tools.ts';
-import { UploadSlots } from './uploads.ts';
+import { Uploads } from './uploads.ts';
 import { UserRepo } from './users.ts';
 import { MAX_STORE_BYTES } from './content.ts';
 import { MCP_APP_ID, PgWalletProvider } from './wallets.ts';
@@ -44,7 +44,7 @@ const stores = new StoreService({
   log: (m) => console.log(`[store] ${m}`),
   onEvent: (e) => metrics.storeEvents.inc({ event: e }),
 });
-const uploads = new UploadSlots(pool);
+const uploads = new Uploads(pool);
 const oauth = new BosphorOAuthProvider({
   pool,
   users,

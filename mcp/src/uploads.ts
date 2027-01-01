@@ -2,34 +2,47 @@ import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 
 /**
- * Short-lived, single-use upload slots for the in-chat file picker. The widget
- * runs in the host's sandbox and cannot carry the user's MCP token, so the
- * server hands it an unguessable slot id bound to the user; the widget PUTs the
- * bytes there, then asks the server (through the host) to store that slot.
+ * Uploads from the in-chat file picker. The picker runs in the host's sandbox
+ * and cannot carry the user's MCP token, so opening it creates an upload
+ * session: an unguessable token bound to the user, good for a day and for any
+ * number of files. Each file sent to the session becomes its own single-use
+ * upload, which the picker then asks the server (through the host) to store.
+ * The store allowance, not the session, limits how much a user can store.
  */
-export const UPLOAD_TTL_MS = 15 * 60_000;
+export const SESSION_TTL_MS = 24 * 3_600_000;
+const FILE_TTL_MS = 3_600_000;
 
-export class UploadSlots {
+export class Uploads {
   constructor(private readonly pool: pg.Pool) {}
 
-  async create(userId: number): Promise<{ id: string; expiresAt: Date }> {
-    const id = randomBytes(24).toString('base64url');
-    const expiresAt = new Date(Date.now() + UPLOAD_TTL_MS);
-    await this.pool.query('INSERT INTO uploads (id, user_id, expires_at) VALUES ($1, $2, $3)', [id, userId, expiresAt]);
-    return { id, expiresAt };
+  async createSession(userId: number): Promise<{ token: string; expiresAt: Date }> {
+    const token = randomBytes(24).toString('base64url');
+    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+    await this.pool.query('INSERT INTO upload_sessions (token, user_id, expires_at) VALUES ($1, $2, $3)', [
+      token,
+      userId,
+      expiresAt,
+    ]);
+    return { token, expiresAt };
   }
 
-  /** Fill an open slot once. Returns false when the slot is unknown, expired or already filled. */
-  async fill(id: string, bytes: Uint8Array, filename: string | null): Promise<boolean> {
-    const res = await this.pool.query(
-      `UPDATE uploads SET bytes = $2, filename = $3
-       WHERE id = $1 AND bytes IS NULL AND used_at IS NULL AND expires_at > now()`,
-      [id, Buffer.from(bytes), filename],
+  /** Add a file to a live session. Returns its upload id, or null for an unknown or expired session. */
+  async addFile(token: string, bytes: Uint8Array, filename: string | null): Promise<string | null> {
+    const session = await this.pool.query(
+      'SELECT user_id FROM upload_sessions WHERE token = $1 AND expires_at > now()',
+      [token],
     );
-    return res.rowCount === 1;
+    const userId = session.rows[0]?.user_id as number | undefined;
+    if (userId === undefined) return null;
+    const id = randomBytes(24).toString('base64url');
+    await this.pool.query(
+      'INSERT INTO uploads (id, user_id, filename, bytes, expires_at) VALUES ($1, $2, $3, $4, $5)',
+      [id, userId, filename, Buffer.from(bytes), new Date(Date.now() + FILE_TTL_MS)],
+    );
+    return id;
   }
 
-  /** Take a filled slot for this user (single use). */
+  /** Take an uploaded file for this user (single use). */
   async take(id: string, userId: number): Promise<{ bytes: Uint8Array; filename: string | null } | null> {
     const res = await this.pool.query(
       `UPDATE uploads SET used_at = now()
@@ -44,6 +57,7 @@ export class UploadSlots {
   }
 
   async purgeExpired(): Promise<void> {
-    await this.pool.query('DELETE FROM uploads WHERE expires_at < now() - interval \'1 day\'');
+    await this.pool.query("DELETE FROM uploads WHERE expires_at < now() - interval '1 day'");
+    await this.pool.query("DELETE FROM upload_sessions WHERE expires_at < now() - interval '1 day'");
   }
 }

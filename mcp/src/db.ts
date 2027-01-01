@@ -61,6 +61,12 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
   revoked     BOOLEAN NOT NULL DEFAULT false
 );
 
+CREATE TABLE IF NOT EXISTS upload_sessions (
+  token       TEXT PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS uploads (
   id          TEXT PRIMARY KEY,
   user_id     INTEGER NOT NULL REFERENCES users(id),
