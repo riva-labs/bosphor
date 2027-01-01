@@ -23,7 +23,6 @@ export interface Hop {
 
 export interface ProgressLinks {
   evmTx: (h: string) => string;
-  suiTx: (d: string) => string;
   walruscanBlob: (blobId: string) => string;
 }
 
@@ -46,21 +45,19 @@ export function storeProgress(
   const seen = new Set(hops.map((h) => h.hop));
   const tx = (key: HopKey) => hops.find((h) => h.hop === key && h.txHash)?.txHash;
   const proven = s.status === 'proven';
-  const chainLink = (hash: string | undefined) =>
-    !hash ? null : hash.startsWith('0x') ? { label: 'View on explorer', url: links.evmTx(hash) } : { label: 'View on Suiscan', url: links.suiTx(hash) };
 
   const isDone = (key: HopKey) =>
     proven || seen.has(key) || (key === 'submitted' && (PAID.includes(s.status) || Boolean(s.txHash)));
 
+  // Only the two links a person needs: the payment on Etherscan and the blob
+  // on Walruscan (which renders images, unlike the raw aggregator URL).
   const linkFor = (key: HopKey) => {
-    switch (key) {
-      case 'submitted':
-        return chainLink(tx('submitted') ?? s.txHash ?? undefined);
-      case 'stored_walrus':
-        return s.blobId ? { label: 'View blob on Walruscan', url: links.walruscanBlob(s.blobId) } : null;
-      default:
-        return chainLink(tx(key));
+    if (key === 'submitted') {
+      const hash = s.txHash ?? tx('submitted');
+      return hash ? { label: 'View on Etherscan', url: links.evmTx(hash) } : null;
     }
+    if (key === 'stored_walrus' && s.blobId) return { label: 'View on Walruscan', url: links.walruscanBlob(s.blobId) };
+    return null;
   };
 
   let reachedActive = false;

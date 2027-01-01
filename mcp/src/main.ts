@@ -38,6 +38,7 @@ const stores = new StoreService({
   wallets,
   funder: faucet,
   limit: cfg.storeLimit,
+  limitOf: (userId) => users.storeLimit(userId),
   maxBytes: MAX_STORE_BYTES,
   proofTimeoutMs: cfg.proofTimeoutMs,
   waitForSubmitMs: cfg.waitForSubmitMs,
@@ -80,7 +81,6 @@ const app = createApp({
     storeRepo,
     wallets,
     uploads,
-    limit: cfg.storeLimit,
     baseUrl: cfg.baseUrl,
     async quote(sizeBytes) {
       const q = await fetchQuote(relayer, { sizeBytes, originToken: 'ETH' }, { appId: MCP_APP_ID });
@@ -99,9 +99,6 @@ const app = createApp({
     links: {
       evmTx: (h) => `${TESTNET.evm.explorerUrl}/tx/${h}`,
       evmAddress: (a) => `${TESTNET.evm.explorerUrl}/address/${a}`,
-      lzTx: (h) => `${TESTNET.layerZeroScanUrl}/tx/${h}`,
-      suiTx: (d) => `https://suiscan.xyz/testnet/tx/${d}`,
-      walrusBlob: (b) => walrusBlobUrl(b as Hex),
       walruscanBlob: (b) => `https://walruscan.com/testnet/blob/${blobIdToBase64Url(b as Hex)}`,
     },
   },

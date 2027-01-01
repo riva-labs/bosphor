@@ -218,7 +218,7 @@ function headline(job) {
 
 function addJob(file) {
   const job = { file, name: file.name, size: file.size, startedAt: Date.now(), finishedAt: null,
-    uploaded: false, storeId: null, status: 'uploading', steps: null, error: null, announced: false, lastPhase: null };
+    uploaded: false, storeId: null, status: 'uploading', steps: null, error: null, lastPhase: null };
   job.card = el('div', 'job');
   $('jobs').append(job.card);
   jobs.push(job);
@@ -378,13 +378,17 @@ async function poll() {
         } catch (e) { /* keep polling; the next tick retries */ }
       }
     }
-    const done = jobs.filter((j) => j.storeId && FINAL.includes(j.status) && !j.announced);
-    if (done.length) {
-      done.forEach((j) => (j.announced = true));
-      const text = 'Bosphor finished ' + done.length + ' file' + (done.length === 1 ? '' : 's') + ': ' +
-        done.map((j) => j.name + ' (store #' + j.storeId + ', ' + (j.status === 'proven' ? 'stored' : 'not stored') + ')').join(', ') +
-        '. Summarize the result for me with the explorer links from store_status.';
-      await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).catch(() => {});
+    // Tell the assistant quietly what happened (model context), instead of
+    // posting a chat message in the user's name. It uses this when the user
+    // asks about the files; the picker itself already shows the result.
+    const settled = jobs.filter((j) => j.storeId && FINAL.includes(j.status));
+    if (settled.length) {
+      await app.updateModelContext({
+        content: [{ type: 'text', text: 'Files stored from the Bosphor picker: ' +
+          settled.map((j) => j.name + ' (store #' + j.storeId + ', ' + (j.status === 'proven' ? 'stored on Walrus' : 'not stored') + ')').join('; ') +
+          '. Use store_status with a store id for explorer links.' }],
+        structuredContent: { stores: settled.map((j) => ({ id: j.storeId, filename: j.name, status: j.status })) },
+      }).catch(() => {});
     }
   } finally {
     polling = false;

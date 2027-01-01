@@ -84,8 +84,7 @@ before(async () => {
         readBlob: async () => new TextEncoder().encode('hello walrus'),
         intentHops: async () => null,
         baseUrl: base,
-        links: { evmTx: (h) => `tx:${h}`, evmAddress: (a) => `addr:${a}`, lzTx: (h) => `lz:${h}`, suiTx: (d) => `sui:${d}`, walrusBlob: (b) => `walrus:${b}`, walruscanBlob: (b) => `walruscan:${b}` },
-        limit: 10,
+        links: { evmTx: (h) => `tx:${h}`, evmAddress: (a) => `addr:${a}`, walruscanBlob: (b) => `walruscan:${b}` },
       },
     }),
   );
@@ -236,7 +235,8 @@ test('tools: whoami, store_text, status, list and read back', async () => {
 
   const status = await client.callTool({ name: 'store_status', arguments: { id } });
   assert.equal((status.structuredContent as { status: string }).status, 'proven');
-  assert.match((status.content as { text: string }[])[0]!.text, /walrus:0xb10b/);
+  assert.match((status.content as { text: string }[])[0]!.text, /walruscan:0xb10b/);
+  assert.doesNotMatch((status.content as { text: string }[])[0]!.text, /LayerZero|lz:/);
 
   const list = await client.callTool({ name: 'list_my_files', arguments: {} });
   assert.match((list.content as { text: string }[])[0]!.text, /haiku\.txt/);
