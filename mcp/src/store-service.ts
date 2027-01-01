@@ -49,6 +49,10 @@ export interface StoreServiceOptions {
   proofTimeoutMs: number;
   /** How long startStore waits for the intent to be submitted before returning. */
   waitForSubmitMs: number;
+  /** Attempts at submit when gas estimation fails before anything is sent (default 4). */
+  submitAttempts?: number;
+  /** Delay between those attempts (default 3 s). */
+  submitRetryDelayMs?: number;
   log?: (msg: string) => void;
   onEvent?: (event: 'reserved' | 'submitted' | 'proven' | 'failed') => void;
 }
@@ -133,7 +137,7 @@ export class StoreService {
       await repo.update(id, { status: 'funding', totalWei: quote.totalNative.toString() });
       await this.o.funder.ensureFunds(wallet.address, quote.totalNative, await this.remaining(userId) + 1);
       await repo.update(id, { status: 'submitting' });
-      const { intentId, txHash } = await wallet.client.submitPaid(encoded, quote);
+      const { intentId, txHash } = await this.submitWithRetry(wallet.client, encoded, quote);
       submitted = true;
       await repo.update(id, { status: 'submitted', intentId, txHash });
       this.o.onEvent?.('submitted');
@@ -144,6 +148,29 @@ export class StoreService {
       this.o.onEvent?.('failed');
       if (submitted) await repo.update(id, { status: 'failed', error: message, dropBytes: true });
       else await repo.release(id, message);
+    }
+  }
+
+  /**
+   * A load-balanced public RPC can estimate gas on a backend that has not yet
+   * seen the faucet transfer, so the freshly funded wallet looks empty and the
+   * estimate reverts with no data. Nothing was broadcast at that point, so the
+   * submit is safe to repeat. Any other failure (after broadcast) is not retried.
+   */
+  private async submitWithRetry(
+    client: BosphorClientLike,
+    encoded: EncodedLike,
+    quote: Awaited<ReturnType<BosphorClientLike['priceQuote']>>,
+  ): Promise<{ intentId: string; txHash: string }> {
+    const attempts = this.o.submitAttempts ?? 4;
+    for (let i = 1; ; i++) {
+      try {
+        return await client.submitPaid(encoded, quote);
+      } catch (err) {
+        if (i >= attempts || !failedBeforeBroadcast(err)) throw err;
+        this.o.log?.(`submit attempt ${i} failed at gas estimation, retrying: ${errorMessage(err)}`);
+        await new Promise((r) => setTimeout(r, this.o.submitRetryDelayMs ?? 3_000));
+      }
     }
   }
 
@@ -183,6 +210,14 @@ export class StoreService {
       await new Promise((res) => setTimeout(res, 250));
     }
   }
+}
+
+/** True for an ethers error raised while estimating gas, before any broadcast. */
+export function failedBeforeBroadcast(err: unknown): boolean {
+  const e = err as { code?: unknown; action?: unknown; message?: unknown } | null;
+  if (e?.action === 'estimateGas') return e.code === 'CALL_EXCEPTION' || e.code === 'INSUFFICIENT_FUNDS';
+  // Wrapped errors keep ethers' message, which names the action.
+  return typeof e?.message === 'string' && e.message.includes('action="estimateGas"');
 }
 
 export function errorMessage(err: unknown): string {
