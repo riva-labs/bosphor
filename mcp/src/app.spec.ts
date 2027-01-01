@@ -255,7 +255,12 @@ test('users only see their own stores', async () => {
 
 test('the picker takes many files, any number of times, until the allowance runs out', async () => {
   const client = await mcpClient(await signIn('frank', 12));
-  const res = await client.readResource({ uri: 'ui://bosphor/upload.html' });
+  const tools = (await client.listTools()).tools;
+  const uri = (tools.find((t) => t.name === 'open_uploader')!._meta as { ui: { resourceUri: string } }).ui.resourceUri;
+  assert.match(uri, /^ui:\/\/bosphor\/upload-[0-9a-f]{12}\.html$/, 'versioned so hosts refetch after a deploy');
+  const legacy = await client.readResource({ uri: 'ui://bosphor/upload.html' });
+  assert.match((legacy.contents[0] as { text: string }).text, /multiple/, 'the old URI serves the current picker');
+  const res = await client.readResource({ uri });
   const content = res.contents[0] as { mimeType: string; text: string; _meta?: { ui?: { csp?: { connectDomains?: string[] } } } };
   assert.equal(content.mimeType, 'text/html;profile=mcp-app');
   assert.deepEqual(content._meta?.ui?.csp?.connectDomains, [base.origin]);
@@ -293,6 +298,20 @@ test('the picker takes many files, any number of times, until the allowance runs
   // Each uploaded file is single use.
   const again = await client.callTool({ name: 'store_uploaded_files', arguments: { uploadIds: [first[0]!] } });
   assert.equal((again.structuredContent as { stores: { status: string }[] }).stores[0]!.status, 'failed');
+  await service.drain();
+  await client.close();
+});
+
+test('a picker cached before multi-file support still stores its file', async () => {
+  const client = await mcpClient(await signIn('grace', 13));
+  const opened = await client.callTool({ name: 'open_uploader', arguments: {} });
+  // The old picker PUTs one file to uploadUrl, then sends the result's uploadId.
+  const slot = opened.structuredContent as { uploadUrl: string; uploadId: string };
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+  assert.equal((await fetch(`${slot.uploadUrl}?filename=old.png`, { method: 'PUT', body: png })).status, 200);
+  const stored = await client.callTool({ name: 'store_uploaded_file', arguments: { uploadId: slot.uploadId } });
+  assert.notEqual(stored.isError, true);
+  assert.equal((stored.structuredContent as { filename: string }).filename, 'old.png');
   await service.drain();
   await client.close();
 });
