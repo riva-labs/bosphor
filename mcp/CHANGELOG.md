@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (2027-01-01)
+
+### Bug Fixes
+
+- fix(mcp): leave team accounts out of the KPI export instead
+- fix(mcp): let Bosphor team accounts use the trial
+
 ## 0.1.0 (2027-01-01)
 
 ### Features

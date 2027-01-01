@@ -24,10 +24,7 @@ await migrate(pool);
 
 const metrics = createMetrics();
 const vault = new KeyVault(cfg.masterKey);
-const users = new UserRepo(pool, {
-  ...DEFAULT_POLICY,
-  excludedLogins: [...DEFAULT_POLICY.excludedLogins, ...cfg.extraExcludedLogins],
-});
+const users = new UserRepo(pool, DEFAULT_POLICY);
 const wallets = new PgWalletProvider(pool, vault, cfg.evmRpcUrl, cfg.relayerUrl);
 const faucet = new Faucet({
   rpcUrl: cfg.evmRpcUrl,
