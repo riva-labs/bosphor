@@ -188,7 +188,7 @@ test('sign-in, consent and PKCE token exchange', async () => {
   const verifier = randomBytes(32).toString('base64url');
   const { status, location, html } = await authorize(clientId, 'code-bob', verifier);
   assert.match(html, /github\.com\/bob/);
-  assert.match(html, /Walrus Foundation/);
+  assert.match(html, /may use your GitHub username/);
   assert.equal(status, 302);
   const redirect = new URL(location!);
   assert.equal(redirect.searchParams.get('state'), 'xyz');
