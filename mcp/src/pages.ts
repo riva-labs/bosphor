@@ -113,7 +113,7 @@ ol.steps b { color: var(--foreground); font-weight: 600; }
 footer { max-width: 760px; margin: 0 auto; padding: 0 16px 40px; font-size: 13px; color: var(--muted-foreground); }
 `;
 
-function layout(title: string, body: string, extraHead = ''): string {
+export function layout(title: string, body: string, extraHead = ''): string {
   return `<!doctype html>
 <html lang="en">
 <head>

@@ -1,4 +1,4 @@
-import { formatEther } from 'ethers';
+import { JsonRpcProvider, formatEther } from 'ethers';
 import { blobIdToBase64Url, fetchQuote, walrusBlobUrl, TESTNET, type Hex } from '@bosphor/sdk/evm';
 import { loadConfig } from './config.ts';
 import { createPool, migrate } from './db.ts';
@@ -14,6 +14,7 @@ import { PgStoreRepo } from './store-repo.ts';
 import { StoreService } from './store-service.ts';
 import type { IntentHop } from './tools.ts';
 import { Uploads } from './uploads.ts';
+import { ReceiptService } from './receipt-service.ts';
 import { UserRepo } from './users.ts';
 import { MAX_STORE_BYTES } from './content.ts';
 import { MCP_APP_ID, PgWalletProvider } from './wallets.ts';
@@ -70,11 +71,43 @@ function recentIntents(): Promise<{ intentId: string; hops: IntentHop[] }[] | nu
   return value;
 }
 
+const links = {
+  evmTx: (h: string) => `${TESTNET.evm.explorerUrl}/tx/${h}`,
+  evmAddress: (a: string) => `${TESTNET.evm.explorerUrl}/address/${a}`,
+  receipt: (i: string) => new URL(`/r/${i}`, cfg.baseUrl).toString(),
+  walruscanBlob: (b: string) => `https://walruscan.com/testnet/blob/${blobIdToBase64Url(b as Hex)}`,
+};
+const readBlob = async (blobId: string) =>
+  (await safeFetch(walrusBlobUrl(blobId as Hex), { maxBytes: MAX_STORE_BYTES + 1024 })).bytes;
+const evm = new JsonRpcProvider(cfg.evmRpcUrl, undefined, { staticNetwork: true });
+const receipts = new ReceiptService({
+  getByIntent: (i) => storeRepo.getByIntent(i),
+  hops: async (i) => (await recentIntents())?.find((x) => x.intentId.toLowerCase() === i.toLowerCase())?.hops ?? null,
+  readBlob,
+  links,
+  async payment(txHash) {
+    const tx = await evm.getTransaction(txHash);
+    if (!tx) return null;
+    const receipt = await evm.getTransactionReceipt(txHash);
+    if (!receipt) return { status: 'pending', from: tx.from, valueWei: tx.value, feeWei: null, blockNumber: null, timestamp: null };
+    const block = await evm.getBlock(receipt.blockNumber);
+    return {
+      status: receipt.status === 1 ? 'success' : 'reverted',
+      from: tx.from,
+      valueWei: tx.value,
+      feeWei: receipt.gasUsed * receipt.gasPrice,
+      blockNumber: receipt.blockNumber,
+      timestamp: block?.timestamp ?? null,
+    };
+  },
+});
+
 const app = createApp({
   baseUrl: cfg.baseUrl,
   oauth,
   uploads,
   metrics,
+  receipts,
   tools: {
     users,
     stores,
@@ -88,19 +121,12 @@ const app = createApp({
       return { totalWei: q.totalNative, breakdownUsd: { walrus: walCostUsd, suiGas: suiGasUsd, returnLayerZero: returnLzUsd, forwardLayerZero: forwardLzUsd } };
     },
     fetchUrl: (url) => safeFetch(url, { maxBytes: MAX_STORE_BYTES }),
-    async readBlob(blobId) {
-      const { bytes } = await safeFetch(walrusBlobUrl(blobId as Hex), { maxBytes: MAX_STORE_BYTES + 1024 });
-      return bytes;
-    },
+    readBlob,
     async intentHops(intentId) {
       const feed = await recentIntents();
       return feed?.find((i) => i.intentId.toLowerCase() === intentId.toLowerCase())?.hops ?? null;
     },
-    links: {
-      evmTx: (h) => `${TESTNET.evm.explorerUrl}/tx/${h}`,
-      evmAddress: (a) => `${TESTNET.evm.explorerUrl}/address/${a}`,
-      walruscanBlob: (b) => `https://walruscan.com/testnet/blob/${blobIdToBase64Url(b as Hex)}`,
-    },
+    links,
   },
 });
 

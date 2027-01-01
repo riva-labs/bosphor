@@ -15,6 +15,7 @@ import { StoreService, type BosphorClientLike } from './store-service.ts';
 import { Uploads } from './uploads.ts';
 import { createMetrics } from './metrics.ts';
 import { createApp } from './server.ts';
+import { ReceiptService } from './receipt-service.ts';
 import type { GithubOAuth } from './github.ts';
 
 /**
@@ -73,6 +74,13 @@ before(async () => {
       oauth,
       uploads,
       metrics: createMetrics(),
+      receipts: new ReceiptService({
+        getByIntent: (i) => storeRepo.getByIntent(i),
+        hops: async () => null,
+        readBlob: async () => new TextEncoder().encode('hello walrus'),
+        payment: async () => ({ status: 'success', from: '0x00000000000000000000000000000000000000aa', valueWei: 1000n, feeWei: 21n, blockNumber: 123, timestamp: 1_798_800_000 }),
+        links: { evmTx: (h) => `tx:${h}`, receipt: (i) => `receipt:${i}`, walruscanBlob: (b) => `walruscan:${b}` },
+      }),
       tools: {
         users,
         stores: service,
@@ -84,7 +92,7 @@ before(async () => {
         readBlob: async () => new TextEncoder().encode('hello walrus'),
         intentHops: async () => null,
         baseUrl: base,
-        links: { evmTx: (h) => `tx:${h}`, evmAddress: (a) => `addr:${a}`, walruscanBlob: (b) => `walruscan:${b}` },
+        links: { evmTx: (h) => `tx:${h}`, receipt: (i) => `receipt:${i}`, evmAddress: (a) => `addr:${a}`, walruscanBlob: (b) => `walruscan:${b}` },
       },
     }),
   );
@@ -321,5 +329,33 @@ test('a picker cached before multi-file support still stores its file', async ()
   assert.notEqual(stored.isError, true);
   assert.equal((stored.structuredContent as { filename: string }).filename, 'old.png');
   await service.drain();
+  await client.close();
+});
+
+test('a store has a public receipt with the payment, the hops and the file', async () => {
+  const client = await mcpClient(await signIn('heidi', 14));
+  const stored = await client.callTool({ name: 'store_text', arguments: { text: 'receipt me', filename: 'note.txt' } });
+  const { intentId } = stored.structuredContent as { intentId: string };
+  await service.drain();
+  const status = await client.callTool({ name: 'store_status', arguments: {} });
+  assert.match((status.content as { text: string }[])[0]!.text, new RegExp(`Receipt: receipt:${intentId}`));
+  assert.doesNotMatch((status.content as { text: string }[])[0]!.text, /Etherscan/);
+
+  const page = await fetch(new URL(`/r/${intentId}`, base));
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /note\.txt/);
+  assert.match(html, /Stored on Walrus/);
+  assert.match(html, /Payment on Sepolia/);
+  assert.match(html, /Proof returned to origin/);
+  assert.doesNotMatch(html, /heidi/, 'no GitHub identity on a public page');
+
+  const file = await fetch(new URL(`/r/${intentId}/file`, base));
+  assert.equal(file.status, 200);
+  assert.equal(file.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.equal(await file.text(), 'hello walrus');
+
+  assert.equal((await fetch(new URL(`/r/0x${'0'.repeat(64)}`, base))).status, 404);
+  assert.equal((await fetch(new URL('/r/not-an-intent', base))).status, 404);
   await client.close();
 });
