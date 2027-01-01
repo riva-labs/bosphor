@@ -1,3 +1,13 @@
 # Changelog
 
-All notable changes to the Bosphor MCP connector are documented here.
+## 0.1.0 (2027-01-01)
+
+### Features
+
+- feat(mcp): hosted MCP connector at mcp.bosphor.xyz for Claude, ChatGPT and Gemini
+- feat(mcp): OAuth 2.1 authorization server with GitHub sign-in, consent and eligibility policy
+- feat(mcp): per-user Sepolia burner wallets, sealed at rest, funded by a dedicated MCP faucet
+- feat(mcp): priced stores through the Bosphor SDK with app id bosphor-mcp, 10 per account
+- feat(mcp): in-chat file picker (MCP Apps), ChatGPT attachments, text and https link stores
+- feat(mcp): store status with explorer links, file list and read-back from Walrus
+- feat(mcp): landing page in the dApp theme, Prometheus metrics and KPI export
