@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2 (2027-01-01)
+
+### Bug Fixes
+
+- fix(mcp): shorten the consent note on data use
+
 ## 0.1.1 (2027-01-01)
 
 ### Bug Fixes

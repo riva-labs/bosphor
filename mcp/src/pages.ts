@@ -265,7 +265,7 @@ export function consentPage(opts: { login: string; sessionId: string; clientName
     <div class="who"><span class="mono">github.com/${escapeHtml(opts.login)}</span></div>
     <p>We will create and fund a Sepolia testnet wallet for you, and give you 10 free stores.</p>
     <ul>
-      <li>Your GitHub username and the on-chain activity of your trial wallet may be used in Bosphor's milestone report to the Walrus Foundation.</li>
+      <li>Bosphor may use your GitHub username and your trial wallet's activity.</li>
       <li>Files you store on Walrus are public. Do not store anything private.</li>
     </ul>
     <input type="hidden" name="session" value="${escapeHtml(opts.sessionId)}" />
