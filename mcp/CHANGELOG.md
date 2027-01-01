@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 (2027-01-01)
+
+### Bug Fixes
+
+- fix(mcp): follow the host's dark mode in the file picker
+
 ## 0.2.0 (2027-01-01)
 
 ### Features
