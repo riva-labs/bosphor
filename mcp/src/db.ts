@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS stores (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS session_token TEXT;
 CREATE INDEX IF NOT EXISTS stores_user_idx ON stores (user_id, created_at DESC);
 `;
 

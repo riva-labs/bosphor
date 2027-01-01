@@ -9,7 +9,7 @@ export const MAX_FILES_PER_PICK = 10;
 import type { StoreRecord } from './store-repo.ts';
 import { StoreRejectedError, type StoreService } from './store-service.ts';
 import type { User } from './users.ts';
-import { MCP_APP_MIME, UPLOAD_WIDGET_URI, uploadWidgetHtml } from './upload-widget.ts';
+import { LEGACY_UPLOAD_WIDGET_URI, MCP_APP_MIME, uploadWidgetHtml, uploadWidgetUri } from './upload-widget.ts';
 
 /**
  * The connector's MCP surface. Every tool answers in plain English first (the
@@ -33,6 +33,7 @@ export interface ToolDeps {
   uploads: {
     createSession(userId: number): Promise<{ token: string; expiresAt: Date }>;
     take(id: string, userId: number): Promise<{ bytes: Uint8Array; filename: string | null } | null>;
+    takeLatestOfSession(token: string, userId: number): Promise<{ bytes: Uint8Array; filename: string | null } | null>;
   };
   /** Price of a store of `sizeBytes` in wei (escrow bucket plus forward fee estimate). */
   quote(sizeBytes: number): Promise<{ totalWei: bigint; breakdownUsd: Record<string, number> }>;
@@ -208,14 +209,11 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
     },
   );
 
-  server.registerResource(
-    'upload-widget',
-    UPLOAD_WIDGET_URI,
-    { title: 'Bosphor file picker', mimeType: MCP_APP_MIME },
-    async () => ({
+  const widgetResource = (name: string, uri: string) =>
+    server.registerResource(name, uri, { title: 'Bosphor file picker', mimeType: MCP_APP_MIME }, async () => ({
       contents: [
         {
-          uri: UPLOAD_WIDGET_URI,
+          uri,
           mimeType: MCP_APP_MIME,
           text: uploadWidgetHtml(),
           _meta: {
@@ -234,15 +232,17 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
           },
         },
       ],
-    }),
-  );
+    }));
+
+  widgetResource('upload-widget', uploadWidgetUri());
+  widgetResource('upload-widget-legacy', LEGACY_UPLOAD_WIDGET_URI);
 
   server.registerTool(
     'open_uploader',
     {
       title: 'Pick files to store',
       description: 'Show a file picker inside the chat so the user can choose up to 10 photos, PDFs or text files from their device and store them on Walrus through Bosphor.',
-      _meta: { ui: { resourceUri: UPLOAD_WIDGET_URI }, 'ui/resourceUri': UPLOAD_WIDGET_URI },
+      _meta: { ui: { resourceUri: uploadWidgetUri() }, 'ui/resourceUri': uploadWidgetUri() },
     },
     async () => {
       await me();
@@ -254,6 +254,9 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
           'If no picker appears, your app does not support it yet: send a public https link to the file or ask me to store text instead.',
         {
           uploadUrl: new URL(`/upload/${session.token}`, deps.baseUrl).toString(),
+          // For pickers a host cached before multi-file support: they send this
+          // back to store_uploaded_file after uploading one file.
+          uploadId: session.token,
           expiresAt: session.expiresAt.toISOString(),
           maxFiles: MAX_FILES_PER_PICK,
           storesLeft: left,
@@ -269,7 +272,7 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
       title: 'Store the picked files',
       description: 'Store several files the user picked in the Bosphor file picker. Called by the picker itself.',
       inputSchema: { uploadIds: z.array(z.string().min(10)).min(1).max(MAX_FILES_PER_PICK) },
-      _meta: { ui: { resourceUri: UPLOAD_WIDGET_URI, visibility: ['app'] } },
+      _meta: { ui: { resourceUri: uploadWidgetUri(), visibility: ['app'] } },
     },
     async ({ uploadIds }) => {
       await me();
@@ -300,6 +303,22 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
           'Each round-trip takes one to three minutes. Call store_status with a store id to follow it.',
         { stores: results, storesLeft },
       );
+    },
+  );
+
+  server.registerTool(
+    'store_uploaded_file',
+    {
+      title: 'Store the picked file',
+      description: 'Store the file just picked in an older Bosphor file picker. Called by the picker itself.',
+      inputSchema: { uploadId: z.string().min(10) },
+      _meta: { ui: { resourceUri: uploadWidgetUri(), visibility: ['app'] } },
+    },
+    async ({ uploadId }) => {
+      await me();
+      const file = (await deps.uploads.take(uploadId, userId)) ?? (await deps.uploads.takeLatestOfSession(uploadId, userId));
+      if (!file) return fail('I could not find the picked file. Pick it again.');
+      return runStore({ source: 'file', filename: file.filename, bytes: file.bytes });
     },
   );
 
