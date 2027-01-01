@@ -379,8 +379,10 @@ jobs:
         run: npm ci && npm run build
         working-directory: sdk
 
+      # npm install (not ci): the copied SDK's own deps are resolved at install
+      # time, the same way the canary and the image install it.
       - name: Install dependencies
-        run: npm ci --install-links
+        run: npm install --install-links
         working-directory: mcp
 
       - name: Typecheck
