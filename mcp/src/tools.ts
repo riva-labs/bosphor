@@ -79,7 +79,9 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
         'Each user has a funded testnet wallet and a fixed number of free stores. When the user wants to try Bosphor, call whoami first. ' +
         'To store a photo or file from their device, call open_uploader (it shows a file picker in the chat); if the user attached a file in ChatGPT, use store_attachment. ' +
         'To store text, use store_text; for a public https link, use store_url. After a store, call store_status until it is proven and share the explorer links. ' +
-        'Never ask the user for a private key, a wallet or testnet ETH: the connector handles all of it.',
+        'Never ask the user for a private key, a wallet or testnet ETH: the connector handles all of it. ' +
+        'Never ask the user for a store id, an upload id or a file size either: store_status and read_file default to the latest store, list_my_files shows every id, and quote is optional. ' +
+        'store_uploaded_files and store_uploaded_file are called only by the file picker; do not call them yourself.',
     },
   );
 
@@ -115,6 +117,10 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
     endEpoch: s.endEpoch,
     error: s.error,
   });
+
+  /** A user's store by id, or their latest store when no id is given. */
+  const findStore = async (id: string | undefined) =>
+    id ? deps.storeRepo.get(userId, id.replace(/^#/, '')) : ((await deps.storeRepo.listByUser(userId))[0] ?? null);
 
   const runStore = async (input: { source: 'text' | 'url' | 'file'; filename: string | null; bytes: Uint8Array }) => {
     try {
@@ -160,10 +166,13 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
     {
       title: 'Price a store',
       description: 'Price storing a file of a given size on Walrus through Bosphor, in Sepolia ETH. The trial pays this for the user.',
-      inputSchema: { sizeBytes: z.number().int().positive().max(MAX_STORE_BYTES).describe('File size in bytes') },
+      inputSchema: {
+        sizeBytes: z.number().int().positive().max(MAX_STORE_BYTES).optional().describe('File size in bytes. Leave out to price a typical 1 MiB photo; never ask the user for it.'),
+      },
       annotations: { readOnlyHint: true },
     },
-    async ({ sizeBytes }) => {
+    async ({ sizeBytes: requested }) => {
+      const sizeBytes = requested ?? 1024 * 1024;
       const q = await deps.quote(sizeBytes);
       const usd = Object.entries(q.breakdownUsd)
         .map(([k, v]) => `${k}: $${v.toFixed(4)}`)
@@ -270,7 +279,7 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
     'store_uploaded_files',
     {
       title: 'Store the picked files',
-      description: 'Store several files the user picked in the Bosphor file picker. Called by the picker itself.',
+      description: 'Internal: called only by the Bosphor file picker after the user picks files. Do not call it yourself and never ask the user for upload ids; use open_uploader instead.',
       inputSchema: { uploadIds: z.array(z.string().min(10)).min(1).max(MAX_FILES_PER_PICK) },
       _meta: { ui: { resourceUri: uploadWidgetUri(), visibility: ['app'] } },
     },
@@ -310,7 +319,7 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
     'store_uploaded_file',
     {
       title: 'Store the picked file',
-      description: 'Store the file just picked in an older Bosphor file picker. Called by the picker itself.',
+      description: 'Internal: called only by an older Bosphor file picker. Do not call it yourself and never ask the user for upload ids; use open_uploader instead.',
       inputSchema: { uploadId: z.string().min(10) },
       _meta: { ui: { resourceUri: uploadWidgetUri(), visibility: ['app'] } },
     },
@@ -355,13 +364,13 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
     {
       title: 'Follow a store',
       description: 'Show where a store is in the round-trip (Sepolia, LayerZero, Sui, Walrus, proof back) with explorer links. Accepts the store id or intent id.',
-      inputSchema: { id: z.string().min(1).describe('Store id (e.g. 3) or intent id (0x...)') },
+      inputSchema: { id: z.string().min(1).optional().describe('Store id (e.g. 3) or intent id (0x...). Leave out for the latest store; never ask the user for it.') },
       annotations: { readOnlyHint: true },
     },
     async ({ id }) => {
       await me();
-      const s = await deps.storeRepo.get(userId, id.replace(/^#/, ''));
-      if (!s) return fail(`I could not find store ${id} for your account. Call list_my_files to see your stores.`);
+      const s = await findStore(id);
+      if (!s) return fail(id ? `I could not find store ${id} for your account. Call list_my_files to see your stores.` : 'You have not stored anything yet.');
       const lines = [describe(s)];
       const hops = s.intentId && s.status !== 'proven' ? await deps.intentHops(s.intentId).catch(() => null) : null;
       if (hops && hops.length > 0) {
@@ -400,13 +409,13 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
     {
       title: 'Read a stored file back',
       description: 'Read one of the user\'s stored files back from Walrus, to show it is really stored. Accepts the store id or intent id.',
-      inputSchema: { id: z.string().min(1) },
+      inputSchema: { id: z.string().min(1).optional().describe('Store id or intent id. Leave out for the latest store; never ask the user for it.') },
       annotations: { readOnlyHint: true },
     },
     async ({ id }) => {
       await me();
-      const s = await deps.storeRepo.get(userId, id.replace(/^#/, ''));
-      if (!s) return fail(`I could not find store ${id} for your account.`);
+      const s = await findStore(id);
+      if (!s) return fail(id ? `I could not find store ${id} for your account.` : 'You have not stored anything yet.');
       if (!s.blobId) return fail(`Store #${s.id} is not on Walrus yet (${STATUS_TEXT[s.status]}).`);
       const bytes = await deps.readBlob(s.blobId);
       const url = deps.links.walrusBlob(s.blobId);
