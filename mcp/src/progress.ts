@@ -1,14 +1,16 @@
 import type { StoreRecord } from './store-repo.ts';
 
 /**
- * The round-trip of one store as steps a person can follow, built from the
- * store's own state and the relayer's hops. Only what really happened is shown
- * as done; a step with no evidence yet stays pending.
+ * The round-trip of one store as the same five hops the Bosphor dApp shows,
+ * built from the store's state and the relayer's real hops. Only what really
+ * happened is shown as done; a hop with no evidence yet stays pending.
  */
 export type StepState = 'pending' | 'active' | 'done' | 'failed';
 
+export type HopKey = 'submitted' | 'received' | 'stored_walrus' | 'recorded_sui' | 'proof_sent';
+
 export interface ProgressStep {
-  key: 'pay' | 'layerzero' | 'walrus' | 'proof';
+  key: HopKey;
   label: string;
   state: StepState;
   link: { label: string; url: string } | null;
@@ -21,10 +23,18 @@ export interface Hop {
 
 export interface ProgressLinks {
   evmTx: (h: string) => string;
-  lzTx: (h: string) => string;
   suiTx: (d: string) => string;
-  walrusBlob: (blobId: string) => string;
+  walruscanBlob: (blobId: string) => string;
 }
+
+// Labels match the dApp's cross-chain hops (bosphor-dapp lib/uploads/format.ts).
+const STEPS: { key: HopKey; label: string }[] = [
+  { key: 'submitted', label: 'Submitted on-chain' },
+  { key: 'received', label: 'Delivered to Sui' },
+  { key: 'stored_walrus', label: 'Stored on Walrus' },
+  { key: 'recorded_sui', label: 'Recorded on Sui' },
+  { key: 'proof_sent', label: 'Proof returned to origin' },
+];
 
 const PAID: StoreRecord['status'][] = ['submitted', 'uploaded', 'proven'];
 
@@ -33,44 +43,34 @@ export function storeProgress(
   hops: readonly Hop[],
   links: ProgressLinks,
 ): ProgressStep[] {
-  const has = (name: string) => hops.some((h) => h.hop === name);
-  const hopTx = (name: string) => hops.find((h) => h.hop === name && h.txHash)?.txHash;
+  const seen = new Set(hops.map((h) => h.hop));
+  const tx = (key: HopKey) => hops.find((h) => h.hop === key && h.txHash)?.txHash;
   const proven = s.status === 'proven';
+  const chainLink = (hash: string | undefined) =>
+    !hash ? null : hash.startsWith('0x') ? { label: 'View on explorer', url: links.evmTx(hash) } : { label: 'View on Suiscan', url: links.suiTx(hash) };
 
-  const done = {
-    pay: proven || PAID.includes(s.status) || has('submitted') || Boolean(s.txHash),
-    layerzero: proven || has('received') || has('stored_walrus') || has('recorded_sui') || has('proof_sent'),
-    walrus: proven || has('stored_walrus') || has('recorded_sui') || has('proof_sent'),
-    proof: proven,
+  const isDone = (key: HopKey) =>
+    proven || seen.has(key) || (key === 'submitted' && (PAID.includes(s.status) || Boolean(s.txHash)));
+
+  const linkFor = (key: HopKey) => {
+    switch (key) {
+      case 'submitted':
+        return chainLink(tx('submitted') ?? s.txHash ?? undefined);
+      case 'stored_walrus':
+        return s.blobId ? { label: 'View blob on Walruscan', url: links.walruscanBlob(s.blobId) } : null;
+      default:
+        return chainLink(tx(key));
+    }
   };
 
-  const received = hopTx('received');
-  const recorded = hopTx('recorded_sui');
-  const steps: ProgressStep[] = [
-    { key: 'pay', label: 'Pay on Sepolia', state: 'pending', link: s.txHash ? { label: 'Sepolia tx', url: links.evmTx(s.txHash) } : null },
-    {
-      key: 'layerzero',
-      label: 'LayerZero to Sui',
-      state: 'pending',
-      link: received ? { label: 'Sui tx', url: links.suiTx(received) } : s.txHash ? { label: 'LayerZero', url: links.lzTx(s.txHash) } : null,
-    },
-    {
-      key: 'walrus',
-      label: 'Stored on Walrus',
-      state: 'pending',
-      link: s.blobId ? { label: 'Walrus blob', url: links.walrusBlob(s.blobId) } : recorded ? { label: 'Sui record', url: links.suiTx(recorded) } : null,
-    },
-    { key: 'proof', label: 'Proof back on Sepolia', state: 'pending', link: null },
-  ];
-
   let reachedActive = false;
-  for (const step of steps) {
-    if (done[step.key]) {
-      step.state = 'done';
-    } else if (!reachedActive) {
-      step.state = s.status === 'failed' ? 'failed' : 'active';
+  return STEPS.map(({ key, label }) => {
+    let state: StepState = 'pending';
+    if (isDone(key)) state = 'done';
+    else if (!reachedActive) {
+      state = s.status === 'failed' ? 'failed' : 'active';
       reachedActive = true;
     }
-  }
-  return steps;
+    return { key, label, state, link: state === 'done' ? linkFor(key) : null };
+  });
 }

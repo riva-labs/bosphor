@@ -43,7 +43,14 @@ export interface ToolDeps {
   /** Relayer hops of an intent, or null when the public feed no longer has it. */
   intentHops(intentId: string): Promise<IntentHop[] | null>;
   baseUrl: URL;
-  links: { evmTx: (h: string) => string; evmAddress: (a: string) => string; lzTx: (h: string) => string; suiTx: (d: string) => string; walrusBlob: (blobId: string) => string };
+  links: {
+    evmTx: (h: string) => string;
+    evmAddress: (a: string) => string;
+    lzTx: (h: string) => string;
+    suiTx: (d: string) => string;
+    walrusBlob: (blobId: string) => string;
+    walruscanBlob: (blobId: string) => string;
+  };
   limit: number;
 }
 

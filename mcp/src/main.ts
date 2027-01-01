@@ -1,5 +1,5 @@
 import { formatEther } from 'ethers';
-import { fetchQuote, walrusBlobUrl, TESTNET, type Hex } from '@bosphor/sdk/evm';
+import { blobIdToBase64Url, fetchQuote, walrusBlobUrl, TESTNET, type Hex } from '@bosphor/sdk/evm';
 import { loadConfig } from './config.ts';
 import { createPool, migrate } from './db.ts';
 import { DEFAULT_POLICY } from './eligibility.ts';
@@ -102,6 +102,7 @@ const app = createApp({
       lzTx: (h) => `${TESTNET.layerZeroScanUrl}/tx/${h}`,
       suiTx: (d) => `https://suiscan.xyz/testnet/tx/${d}`,
       walrusBlob: (b) => walrusBlobUrl(b as Hex),
+      walruscanBlob: (b) => `https://walruscan.com/testnet/blob/${blobIdToBase64Url(b as Hex)}`,
     },
   },
 });
