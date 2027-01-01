@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0 (2027-01-01)
+
+### Features
+
+- feat(mcp): public store receipt page with file preview and on-chain payment
+- feat(mcp): look up a store by intent id for public receipts
+- feat(mcp): compact, expandable file rows in a fixed-height picker list
+
+### Bug Fixes
+
+- fix(mcp): link the Bosphor receipt instead of Etherscan
+
 ## 0.5.0 (2027-01-01)
 
 ### Features
