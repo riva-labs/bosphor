@@ -7,6 +7,7 @@ import { formatSize, MAX_STORE_BYTES } from './content.ts';
 /** Files the picker accepts in one go (also capped by the stores left). */
 export const MAX_FILES_PER_PICK = 10;
 import type { StoreRecord } from './store-repo.ts';
+import { storeProgress } from './progress.ts';
 import { StoreRejectedError, type StoreService } from './store-service.ts';
 import type { User } from './users.ts';
 import { LEGACY_UPLOAD_WIDGET_URI, MCP_APP_MIME, uploadWidgetHtml, uploadWidgetUri } from './upload-widget.ts';
@@ -296,7 +297,7 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
           // Start every store without waiting; the service funds and submits
           // them one by one and the picker follows them with store_status.
           const s = await deps.stores.startStore(userId, { source: 'file', filename: slot.filename, bytes: slot.bytes }, { wait: false });
-          results.push({ uploadId, ...structured(s) });
+          results.push({ uploadId, ...structured(s), progress: storeProgress(s, [], deps.links) });
         } catch (err) {
           if (!(err instanceof StoreRejectedError)) throw err;
           results.push({ uploadId, filename: slot.filename, status: 'failed', error: err.message });
@@ -381,7 +382,7 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
         }
       }
       if (!['proven', 'failed'].includes(s.status)) lines.push('', 'Still in progress. Check again in about 30 seconds.');
-      return text(lines.join('\n'), { ...structured(s), hops: hops ?? [] });
+      return text(lines.join('\n'), { ...structured(s), hops: hops ?? [], progress: storeProgress(s, hops ?? [], deps.links) });
     },
   );
 
