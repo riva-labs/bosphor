@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 (2027-01-01)
+
+### Bug Fixes
+
+- fix(mcp): stop the picker from posting a chat message in the user's name
+
 ## 0.3.0 (2027-01-01)
 
 ### Features
