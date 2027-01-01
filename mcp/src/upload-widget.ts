@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { THEME_CSS } from './pages.ts';
@@ -9,7 +10,8 @@ import { THEME_CSS } from './pages.ts';
  * dependencies) and the dApp theme. The picked file goes straight to the
  * connector's upload slot; the model never sees the bytes.
  */
-export const UPLOAD_WIDGET_URI = 'ui://bosphor/upload.html';
+/** The first, unversioned URI. Still served (with the current picker) for hosts that cached it. */
+export const LEGACY_UPLOAD_WIDGET_URI = 'ui://bosphor/upload.html';
 export const MCP_APP_MIME = 'text/html;profile=mcp-app';
 
 let bridgeCache: string | null = null;
@@ -244,4 +246,19 @@ if (hostTheme) applyDocumentTheme(hostTheme);
 app.setupSizeChangedNotifications?.();
 </script>
 </body></html>`;
+}
+
+let uriCache: string | null = null;
+
+/**
+ * The picker's resource URI, versioned by a hash of its HTML. Hosts cache a UI
+ * resource by URI, so an unchanged URI kept showing an old picker after a
+ * deploy; a new URI per version makes every host fetch the current one.
+ */
+export function uploadWidgetUri(): string {
+  if (!uriCache) {
+    const hash = createHash('sha256').update(uploadWidgetHtml()).digest('hex').slice(0, 12);
+    uriCache = `ui://bosphor/upload-${hash}.html`;
+  }
+  return uriCache;
 }
