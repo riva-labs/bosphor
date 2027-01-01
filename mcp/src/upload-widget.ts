@@ -35,14 +35,37 @@ function appBridgeScript(): string {
   return bridgeCache;
 }
 
+// Dark tokens for hosts in dark mode (Claude, ChatGPT): a deep navy ground and
+// the same blue accent lifted for contrast. The host's theme wins via
+// data-theme; the media query covers hosts that do not send one.
+const DARK_TOKENS = `
+  color-scheme: dark;
+  --background: #12151c;
+  --card: #1a1e27;
+  --foreground: #eceef3;
+  --body: #b3b7c3;
+  --muted-foreground: #8b90a0;
+  --secondary: #242a36;
+  --accent: #222733;
+  --primary: #5d9ad0;
+  --primary-foreground: #ffffff;
+  --success: #5fb38f;
+  --warning: #c9ab5e;
+  --destructive: #d9756f;
+  --border: #2b3140;
+  --input: #3a4152;
+`;
+
 const WIDGET_CSS = `
+:root[data-theme="dark"] {${DARK_TOKENS}}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {${DARK_TOKENS}} }
 body { background: transparent; padding: 4px; }
 .box { padding: 16px; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .left { font-size: 13px; color: var(--muted-foreground); }
 .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center;
   border: 1.5px dashed var(--input); border-radius: var(--radius); padding: 20px 16px; cursor: pointer; background: var(--background); }
-.drop.over { border-color: var(--primary); background: #eef4f9; }
+.drop.over { border-color: var(--primary); background: var(--accent); }
 .drop input { display: none; }
 .hint { font-size: 13px; color: var(--muted-foreground); }
 .note { font-size: 13px; color: var(--body); margin-top: 10px; }
@@ -80,7 +103,7 @@ export function uploadWidgetHtml(): string {
 </div>
 <script type="module">${appBridgeScript()}</script>
 <script type="module">
-const { App } = globalThis.McpApps;
+const { App, applyDocumentTheme } = globalThis.McpApps;
 const app = new App({ name: 'Bosphor upload', version: '1.1.0' });
 const MAX_BYTES = 5 * 1024 * 1024;
 const FINAL = ['proven', 'failed'];
@@ -214,7 +237,10 @@ const drop = $('drop');
 drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); handle(e.dataTransfer.files); });
+app.onhostcontextchanged = (ctx) => { if (ctx && ctx.theme) applyDocumentTheme(ctx.theme); };
 await app.connect();
+const hostTheme = app.getHostContext()?.theme;
+if (hostTheme) applyDocumentTheme(hostTheme);
 app.setupSizeChangedNotifications?.();
 </script>
 </body></html>`;

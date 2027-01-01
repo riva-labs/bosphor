@@ -62,7 +62,7 @@ code, .mono { font-family: var(--font-mono); font-size: 13px; }
   font: 600 14px var(--font-sans); cursor: pointer; transition: background 120ms, border-color 120ms;
 }
 .btn-primary { background: var(--primary); color: var(--primary-foreground); }
-.btn-primary:hover { background: #336d9d; }
+.btn-primary:hover { filter: brightness(0.92); }
 .btn-outline { background: var(--card); color: var(--foreground); border-color: var(--input); }
 .btn-outline:hover { background: var(--accent); }
 .chip { display: inline-block; border: 1px solid var(--border); background: var(--secondary); color: var(--muted-foreground); border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 500; }
