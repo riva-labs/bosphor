@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 (2027-01-01)
+
+### Bug Fixes
+
+- fix(mcp): keep pickers cached before multi-file support working
+- fix(mcp): version the picker URI so hosts drop a cached picker
+
 ## 0.2.1 (2027-01-01)
 
 ### Bug Fixes
