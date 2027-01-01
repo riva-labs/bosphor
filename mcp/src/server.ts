@@ -7,7 +7,7 @@ import type { BosphorOAuthProvider } from './oauth.ts';
 import { SCOPE } from './oauth.ts';
 import { landingPage } from './pages.ts';
 import { buildServer, type ToolDeps } from './tools.ts';
-import type { UploadSlots } from './uploads.ts';
+import type { Uploads } from './uploads.ts';
 import type { Metrics } from './metrics.ts';
 import { MAX_STORE_BYTES } from './content.ts';
 
@@ -20,7 +20,7 @@ export interface AppDeps {
   baseUrl: URL;
   oauth: BosphorOAuthProvider;
   tools: ToolDeps;
-  uploads: UploadSlots;
+  uploads: Uploads;
   metrics: Metrics;
 }
 
@@ -73,8 +73,8 @@ export function createApp(deps: AppDeps): express.Express {
   );
   app.use(deps.oauth.routes());
 
-  // The widget PUTs the picked file here from the host's sandbox origin. The
-  // unguessable, single-use slot id is the credential, so any origin may call.
+  // The picker PUTs each file to its upload session from the host's sandbox
+  // origin. The unguessable session token is the credential, so any origin may call.
   app.options('/upload/:id', (_req, res) => {
     res.set({
       'access-control-allow-origin': '*',
@@ -91,12 +91,12 @@ export function createApp(deps: AppDeps): express.Express {
       res.set('access-control-allow-origin', '*');
       const bytes = Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : new Uint8Array();
       const filename = typeof req.query.filename === 'string' ? req.query.filename.slice(0, 200) : null;
-      const ok = await deps.uploads.fill(String(req.params.id), bytes, filename);
-      if (!ok) {
-        res.status(410).type('text').send('This upload link has expired or was already used. Open the file picker again.');
+      const uploadId = await deps.uploads.addFile(String(req.params.id), bytes, filename);
+      if (!uploadId) {
+        res.status(410).type('text').send('This file picker has expired. Ask the assistant to open it again.');
         return;
       }
-      res.json({ ok: true, size: bytes.length });
+      res.json({ uploadId, size: bytes.length });
     },
   );
 

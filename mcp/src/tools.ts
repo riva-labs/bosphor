@@ -3,6 +3,9 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { formatEther } from 'ethers';
 import { formatSize, MAX_STORE_BYTES } from './content.ts';
+
+/** Files the picker accepts in one go (also capped by the stores left). */
+export const MAX_FILES_PER_PICK = 10;
 import type { StoreRecord } from './store-repo.ts';
 import { StoreRejectedError, type StoreService } from './store-service.ts';
 import type { User } from './users.ts';
@@ -28,7 +31,7 @@ export interface ToolDeps {
   };
   wallets: { addressFor(userId: number): Promise<string>; balanceOf(address: string): Promise<bigint> };
   uploads: {
-    create(userId: number): Promise<{ id: string; expiresAt: Date }>;
+    createSession(userId: number): Promise<{ token: string; expiresAt: Date }>;
     take(id: string, userId: number): Promise<{ bytes: Uint8Array; filename: string | null } | null>;
   };
   /** Price of a store of `sizeBytes` in wei (escrow bucket plus forward fee estimate). */
@@ -237,36 +240,66 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
   server.registerTool(
     'open_uploader',
     {
-      title: 'Pick a file to store',
-      description: 'Show a file picker inside the chat so the user can choose a photo, PDF or text file from their device and store it on Walrus through Bosphor.',
+      title: 'Pick files to store',
+      description: 'Show a file picker inside the chat so the user can choose up to 10 photos, PDFs or text files from their device and store them on Walrus through Bosphor.',
       _meta: { ui: { resourceUri: UPLOAD_WIDGET_URI }, 'ui/resourceUri': UPLOAD_WIDGET_URI },
     },
     async () => {
       await me();
       const left = await deps.stores.remaining(userId);
       if (left === 0) return fail(`You have used all ${deps.limit} free stores of the trial.`);
-      const slot = await deps.uploads.create(userId);
-      const uploadUrl = new URL(`/upload/${slot.id}`, deps.baseUrl).toString();
+      const session = await deps.uploads.createSession(userId);
       return text(
-        'A file picker is shown in the chat. Choose a file there; it is stored as soon as you pick it. ' +
-          `If no picker appears, your app does not support it yet: send a public https link to the file or ask me to store text instead.`,
-        { uploadId: slot.id, uploadUrl, expiresAt: slot.expiresAt.toISOString(), storesLeft: left },
+        `A file picker is shown in the chat. Pick up to ${Math.min(left, MAX_FILES_PER_PICK)} files at a time; they are stored as soon as you pick them. ` +
+          'If no picker appears, your app does not support it yet: send a public https link to the file or ask me to store text instead.',
+        {
+          uploadUrl: new URL(`/upload/${session.token}`, deps.baseUrl).toString(),
+          expiresAt: session.expiresAt.toISOString(),
+          maxFiles: MAX_FILES_PER_PICK,
+          storesLeft: left,
+          limit: deps.limit,
+        },
       );
     },
   );
 
   server.registerTool(
-    'store_uploaded_file',
+    'store_uploaded_files',
     {
-      title: 'Store the picked file',
-      description: 'Store a file the user picked in the Bosphor file picker. Called by the picker itself.',
-      inputSchema: { uploadId: z.string().min(10) },
+      title: 'Store the picked files',
+      description: 'Store several files the user picked in the Bosphor file picker. Called by the picker itself.',
+      inputSchema: { uploadIds: z.array(z.string().min(10)).min(1).max(MAX_FILES_PER_PICK) },
       _meta: { ui: { resourceUri: UPLOAD_WIDGET_URI, visibility: ['app'] } },
     },
-    async ({ uploadId }) => {
-      const slot = await deps.uploads.take(uploadId, userId);
-      if (!slot) return fail('That upload has expired or was already used. Open the file picker again.');
-      return runStore({ source: 'file', filename: slot.filename, bytes: slot.bytes });
+    async ({ uploadIds }) => {
+      await me();
+      const results: Record<string, unknown>[] = [];
+      for (const uploadId of uploadIds) {
+        const slot = await deps.uploads.take(uploadId, userId);
+        if (!slot) {
+          results.push({ uploadId, status: 'failed', error: 'This upload expired or was already used.' });
+          continue;
+        }
+        try {
+          // Start every store without waiting; the service funds and submits
+          // them one by one and the picker follows them with store_status.
+          const s = await deps.stores.startStore(userId, { source: 'file', filename: slot.filename, bytes: slot.bytes }, { wait: false });
+          results.push({ uploadId, ...structured(s) });
+        } catch (err) {
+          if (!(err instanceof StoreRejectedError)) throw err;
+          results.push({ uploadId, filename: slot.filename, status: 'failed', error: err.message });
+        }
+      }
+      const started = results.filter((r) => r.status !== 'failed');
+      const storesLeft = await deps.stores.remaining(userId);
+      const lines = results.map((r) =>
+        r.status === 'failed' ? `${r.filename ?? 'A file'}: not stored (${r.error})` : `Store #${r.id} (${r.filename ?? 'file'}): started`,
+      );
+      return text(
+        `${started.length} of ${results.length} file${results.length === 1 ? '' : 's'} started.\n${lines.join('\n')}\n` +
+          'Each round-trip takes one to three minutes. Call store_status with a store id to follow it.',
+        { stores: results, storesLeft },
+      );
     },
   );
 

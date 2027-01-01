@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0 (2027-01-01)
+
+### Features
+
+- feat(mcp): multi-file picker with per-file progress
+- feat(mcp): store several picked files in one call
+- feat(mcp): replace single-use upload slots with reusable upload sessions
+- feat(mcp): serialize a user's funding and submits so stores can run in parallel
+
+### Bug Fixes
+
+- fix(mcp): wait until a faucet top-up is visible before submitting
+- fix(mcp): retry a submit that failed at gas estimation after funding
+
 ## 0.1.3 (2027-01-01)
 
 ### Bug Fixes

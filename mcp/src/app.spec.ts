@@ -12,7 +12,7 @@ import { UserRepo } from './users.ts';
 import { BosphorOAuthProvider, PgClientsStore } from './oauth.ts';
 import { PgStoreRepo } from './store-repo.ts';
 import { StoreService, type BosphorClientLike } from './store-service.ts';
-import { UploadSlots } from './uploads.ts';
+import { Uploads } from './uploads.ts';
 import { createMetrics } from './metrics.ts';
 import { createApp } from './server.ts';
 import type { GithubOAuth } from './github.ts';
@@ -59,7 +59,7 @@ before(async () => {
     proofTimeoutMs: 1000,
     waitForSubmitMs: 2000,
   });
-  const uploads = new UploadSlots(pool);
+  const uploads = new Uploads(pool);
   // Listen first so the base URL (and OAuth issuer) has the real port.
   const express = (await import('express')).default;
   const shell = express();
@@ -219,7 +219,7 @@ test('an ineligible GitHub account is stopped with a plain reason', async () => 
 test('tools: whoami, store_text, status, list and read back', async () => {
   const client = await mcpClient(await signIn('dave', 10));
   const tools = (await client.listTools()).tools.map((t) => t.name);
-  for (const name of ['whoami', 'quote', 'store_text', 'store_url', 'open_uploader', 'store_attachment', 'store_status', 'list_my_files', 'read_file']) {
+  for (const name of ['whoami', 'quote', 'store_text', 'store_url', 'open_uploader', 'store_uploaded_files', 'store_attachment', 'store_status', 'list_my_files', 'read_file']) {
     assert.ok(tools.includes(name), name);
   }
   const attachment = (await client.listTools()).tools.find((t) => t.name === 'store_attachment')!;
@@ -253,26 +253,46 @@ test('users only see their own stores', async () => {
   await eve.close();
 });
 
-test('the upload widget flow: open, PUT bytes, store from the slot once', async () => {
+test('the picker takes many files, any number of times, until the allowance runs out', async () => {
   const client = await mcpClient(await signIn('frank', 12));
   const res = await client.readResource({ uri: 'ui://bosphor/upload.html' });
   const content = res.contents[0] as { mimeType: string; text: string; _meta?: { ui?: { csp?: { connectDomains?: string[] } } } };
   assert.equal(content.mimeType, 'text/html;profile=mcp-app');
   assert.deepEqual(content._meta?.ui?.csp?.connectDomains, [base.origin]);
   assert.match(content.text, /globalThis\.McpApps/);
+  assert.match(content.text, /multiple/);
 
   const opened = await client.callTool({ name: 'open_uploader', arguments: {} });
-  const slot = opened.structuredContent as { uploadId: string; uploadUrl: string };
-  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
-  const put = await fetch(`${slot.uploadUrl}?filename=cat.png`, { method: 'PUT', body: png });
-  assert.equal(put.status, 200);
-  assert.equal((await fetch(slot.uploadUrl, { method: 'PUT', body: png })).status, 410, 'slots fill once');
+  const picker = opened.structuredContent as { uploadUrl: string; maxFiles: number; storesLeft: number };
+  assert.equal(picker.maxFiles, 10);
+  assert.equal(picker.storesLeft, 10);
 
-  const stored = await client.callTool({ name: 'store_uploaded_file', arguments: { uploadId: slot.uploadId } });
-  assert.notEqual(stored.isError, true);
-  assert.equal((stored.structuredContent as { mimeType: string }).mimeType, 'image/png');
-  assert.equal((stored.structuredContent as { filename: string }).filename, 'cat.png');
-  const again = await client.callTool({ name: 'store_uploaded_file', arguments: { uploadId: slot.uploadId } });
-  assert.equal(again.isError, true, 'slots are single use');
+  const png = (n: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, n]);
+  const put = async (name: string, n: number) => {
+    const r = await fetch(`${picker.uploadUrl}?filename=${name}`, { method: 'PUT', body: png(n) });
+    assert.equal(r.status, 200);
+    return ((await r.json()) as { uploadId: string }).uploadId;
+  };
+
+  // First pick: three files in one go.
+  const first = await Promise.all([put('a.png', 1), put('b.png', 2), put('c.png', 3)]);
+  const r1 = await client.callTool({ name: 'store_uploaded_files', arguments: { uploadIds: first } });
+  const s1 = r1.structuredContent as { stores: { status: string; filename: string; mimeType: string }[]; storesLeft: number };
+  assert.equal(s1.stores.length, 3);
+  assert.ok(s1.stores.every((s) => s.status !== 'failed' && s.mimeType === 'image/png'));
+  assert.equal(s1.storesLeft, 7);
+
+  // Same picker again: it still accepts files (no "expired or used" error).
+  const second = await Promise.all(Array.from({ length: 8 }, (_, i) => put(`d${i}.png`, 10 + i)));
+  const r2 = await client.callTool({ name: 'store_uploaded_files', arguments: { uploadIds: second } });
+  const s2 = r2.structuredContent as { stores: { status: string; error?: string }[]; storesLeft: number };
+  assert.equal(s2.stores.filter((s) => s.status !== 'failed').length, 7);
+  assert.match(s2.stores.at(-1)!.error!, /used all 10 stores/);
+  assert.equal(s2.storesLeft, 0);
+
+  // Each uploaded file is single use.
+  const again = await client.callTool({ name: 'store_uploaded_files', arguments: { uploadIds: [first[0]!] } });
+  assert.equal((again.structuredContent as { stores: { status: string }[] }).stores[0]!.status, 'failed');
+  await service.drain();
   await client.close();
 });
