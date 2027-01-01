@@ -62,27 +62,67 @@ const WIDGET_CSS = `
 :root[data-theme="dark"] {${DARK_TOKENS}}
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {${DARK_TOKENS}} }
 body { background: transparent; padding: 4px; }
+svg.i { width: 16px; height: 16px; flex: none; }
+svg.i.sm { width: 14px; height: 14px; }
+svg.i.xs { width: 12px; height: 12px; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .box { padding: 16px; }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.left { font-size: 13px; color: var(--muted-foreground); }
+.head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.head .brand { font: 700 15px var(--font-display); color: var(--foreground); }
 .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center;
-  border: 1.5px dashed var(--input); border-radius: var(--radius); padding: 20px 16px; cursor: pointer; background: var(--background); }
+  border: 1.5px dashed var(--input); border-radius: calc(var(--radius) * 1.4); padding: 18px 16px; cursor: pointer; background: var(--background); transition: border-color 120ms, background 120ms; }
 .drop.over { border-color: var(--primary); background: var(--accent); }
 .drop input { display: none; }
-.hint { font-size: 13px; color: var(--muted-foreground); }
-.note { font-size: 13px; color: var(--body); margin-top: 10px; }
-.files { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
-.files li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
-.dot { width: 8px; height: 8px; border-radius: 999px; background: var(--input); }
-.dot.active { background: var(--warning); }
-.dot.done { background: var(--success); }
-.dot.failed { background: var(--destructive); }
-.name { font-family: var(--font-mono); font-size: 13px; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.state { font-size: 13px; color: var(--muted-foreground); white-space: nowrap; }
-.state a { cursor: pointer; }
-.state.err { color: var(--destructive); white-space: normal; text-align: right; }
+.hint { font-size: 12px; color: var(--muted-foreground); }
+.left { font-size: 12px; color: var(--muted-foreground); margin-top: 8px; }
+.note { font-size: 12px; color: var(--body); margin-top: 8px; }
+.pill { display: inline-flex; align-items: center; gap: 10px; margin-top: 12px; border: 1px solid var(--border); background: var(--card);
+  border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 500; color: var(--foreground); box-shadow: var(--shadow-sm); }
+.pill .spin { color: var(--primary); }
+.pill .ok { color: var(--success); }
+.jobs { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.job { border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.4); background: var(--card); padding: 14px; box-shadow: var(--shadow-sm); }
+.job-top { display: flex; align-items: flex-start; gap: 10px; }
+.ico { margin-top: 2px; width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; flex: none;
+  background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); }
+.ico.ok { background: color-mix(in srgb, var(--success) 10%, transparent); color: var(--success); }
+.ico.bad { background: color-mix(in srgb, var(--destructive) 10%, transparent); color: var(--destructive); }
+.ico.pop svg { animation: pop 260ms cubic-bezier(.3,1.6,.6,1); }
+@keyframes pop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.who { min-width: 0; flex: 1; }
+.name { font-size: 14px; font-weight: 500; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.headline { font-size: 12px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.body { margin-top: 12px; }
+.bar { height: 6px; width: 100%; border-radius: 999px; background: var(--secondary); overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 40%; border-radius: 999px; background: var(--primary); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.meta { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px; color: var(--muted-foreground); }
+.meta span { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.hops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hop { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; }
+.hop .mark { width: 16px; height: 16px; display: grid; place-items: center; flex: none; margin-top: 1px; }
+.hop .mark .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--border); }
+.hop.done .mark { color: var(--success); }
+.hop.active .mark { color: var(--primary); }
+.hop.failed .mark { color: var(--destructive); }
+.hop .txt { min-width: 0; }
+.hop .lbl { color: var(--muted-foreground); }
+.hop.done .lbl, .hop.active .lbl { color: var(--foreground); }
+.lk { display: inline-flex; align-items: center; gap: 4px; margin-top: 1px; font-size: 12px; font-weight: 500; color: var(--primary); cursor: pointer; }
+.lk:hover { text-decoration: underline; }
+.err { margin-top: 12px; font-size: 12px; color: var(--destructive); }
+@media (prefers-reduced-motion: reduce) { .spin, .bar > i, .ico.pop svg { animation: none; } }
 `;
+
+// lucide icons, as in the dApp (check, loader-2, alert-circle, external-link, cloud-upload).
+const ICONS = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+  external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  cloud: '<path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/>',
+};
 
 export function uploadWidgetHtml(): string {
   return `<!doctype html>
@@ -93,35 +133,67 @@ export function uploadWidgetHtml(): string {
 <style>${THEME_CSS}${WIDGET_CSS}</style>
 </head><body>
 <div class="card box">
-  <div class="head"><h2>Store files on Walrus</h2><span class="chip">Testnet</span></div>
+  <div class="head"><span class="brand">Bosphor</span><span class="chip">Testnet</span></div>
   <label class="drop" id="drop">
     <input type="file" id="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain" />
     <span class="btn btn-primary" role="button">Choose files</span>
     <span class="hint">Photos, PDFs or text, up to 5 MiB each. Files on Walrus are public.</span>
   </label>
-  <div class="left" id="left" style="margin-top: 8px;"></div>
+  <div class="left" id="left"></div>
   <div class="note" id="note" hidden></div>
-  <ul class="files" id="files"></ul>
+  <div id="pill" class="pill" hidden></div>
+  <div class="jobs" id="jobs"></div>
 </div>
 <script type="module">${appBridgeScript()}</script>
 <script type="module">
 const { App, applyDocumentTheme } = globalThis.McpApps;
-const app = new App({ name: 'Bosphor upload', version: '1.1.0' });
+const app = new App({ name: 'Bosphor upload', version: '1.3.0' });
+const ICONS = ${JSON.stringify(ICONS)};
 const MAX_BYTES = 5 * 1024 * 1024;
 const FINAL = ['proven', 'failed'];
-const LABEL = {
-  uploading: 'Uploading', reserved: 'Queued', funding: 'Paying on Sepolia', submitting: 'Paying on Sepolia',
-  submitted: 'Sending to Sui', uploaded: 'Storing on Walrus', proven: 'Stored on Walrus', failed: 'Not stored',
-};
+// Same five hops, in the same words, as the dApp.
+const HOPS = ['Submitted on-chain', 'Delivered to Sui', 'Stored on Walrus', 'Recorded on Sui', 'Proof returned to origin'];
 const $ = (id) => document.getElementById(id);
 let cfg = null;
 let storesLeft = null;
-const rows = [];
+const jobs = [];
 let polling = false;
+
+function icon(name, cls) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'i ' + (cls || ''));
+  svg.innerHTML = ICONS[name];
+  return svg;
+}
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function fmtElapsed(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+function fmtBytes(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(0) + ' KB';
+  return (n / 1048576).toFixed(1) + ' MB';
+}
 
 function showLeft() {
   if (storesLeft === null) return;
-  $('left').textContent = storesLeft > 0 ? storesLeft + ' free store' + (storesLeft === 1 ? '' : 's') + ' left' : 'You have used all your free stores. Thank you for trying Bosphor!';
+  $('left').textContent = storesLeft > 0
+    ? storesLeft + ' free store' + (storesLeft === 1 ? '' : 's') + ' left'
+    : 'You have used all your free stores. Thank you for trying Bosphor!';
   $('drop').hidden = storesLeft <= 0;
 }
 
@@ -130,31 +202,113 @@ app.ontoolresult = (result) => {
   if (s.uploadUrl) { cfg = s; storesLeft = s.storesLeft; showLeft(); }
 };
 
-function addRow(name) {
-  const li = document.createElement('li');
-  li.innerHTML = '<span class="dot active"></span><span class="name"></span><span class="state"></span>';
-  li.querySelector('.name').textContent = name;
-  $('files').prepend(li);
-  const row = { li, name, status: 'uploading', storeId: null, announced: false };
-  rows.push(row);
-  render(row);
-  return row;
+function phase(job) {
+  if (job.status === 'failed') return 'error';
+  if (job.status === 'proven') return 'done';
+  return job.uploaded ? 'crosschain' : 'uploading';
+}
+function headline(job) {
+  switch (phase(job)) {
+    case 'uploading': return 'Uploading to Bosphor';
+    case 'crosschain': return 'Storing across chains';
+    case 'done': return 'Stored permanently';
+    default: return "Couldn't store";
+  }
 }
 
-function render(row, detail) {
-  const dot = row.li.querySelector('.dot');
-  const state = row.li.querySelector('.state');
-  dot.className = 'dot ' + (row.status === 'proven' ? 'done' : row.status === 'failed' ? 'failed' : 'active');
-  state.className = 'state' + (row.status === 'failed' ? ' err' : '');
-  state.textContent = '';
-  if (row.status === 'proven' && row.walrusUrl) {
-    const a = document.createElement('a');
-    a.textContent = 'Stored on Walrus';
-    a.onclick = () => app.openLink({ url: row.walrusUrl });
-    state.appendChild(a);
+function addJob(file) {
+  const job = { file, name: file.name, size: file.size, startedAt: Date.now(), finishedAt: null,
+    uploaded: false, storeId: null, status: 'uploading', steps: null, error: null, announced: false, lastPhase: null };
+  job.card = el('div', 'job');
+  $('jobs').append(job.card);
+  jobs.push(job);
+  render(job);
+  return job;
+}
+
+function hopStates(job) {
+  if (job.steps) return job.steps.map((s) => s.state);
+  if (job.status === 'failed') return ['failed', 'pending', 'pending', 'pending', 'pending'];
+  return ['active', 'pending', 'pending', 'pending', 'pending'];
+}
+
+function render(job) {
+  const p = phase(job);
+  const card = job.card;
+  card.replaceChildren();
+  const top = el('div', 'job-top');
+  const ico = el('span', 'ico' + (p === 'done' ? ' ok' : p === 'error' ? ' bad' : ''));
+  if (p !== job.lastPhase && p === 'done') ico.classList.add('pop');
+  job.lastPhase = p;
+  ico.appendChild(p === 'done' ? icon('check') : p === 'error' ? icon('alert') : icon('loader', 'spin'));
+  const who = el('div', 'who');
+  who.append(el('div', 'name', job.name), el('div', 'headline', headline(job)));
+  top.append(ico, who);
+  card.append(top);
+
+  if (p === 'error') {
+    card.append(el('div', 'err', job.error || "Couldn't store this file. Nothing was charged."));
+  } else if (p === 'uploading') {
+    const body = el('div', 'body');
+    const bar = el('div', 'bar');
+    bar.appendChild(el('i'));
+    const meta = el('div', 'meta');
+    meta.append(el('span', '', fmtBytes(job.size)), el('span', '', 'Preparing'));
+    body.append(bar, meta);
+    card.append(body);
   } else {
-    state.textContent = row.status === 'failed' && detail ? detail : (LABEL[row.status] || row.status);
+    const body = el('div', 'body');
+    const list = el('ol', 'hops');
+    const states = hopStates(job);
+    HOPS.forEach((label, i) => {
+      const st = states[i] || 'pending';
+      const li = el('li', 'hop ' + st);
+      const mark = el('span', 'mark');
+      mark.appendChild(st === 'done' ? icon('check', 'sm') : st === 'active' ? icon('loader', 'sm spin') : st === 'failed' ? icon('alert', 'sm') : el('span', 'dot'));
+      const txt = el('div', 'txt');
+      txt.appendChild(el('div', 'lbl', label));
+      const link = job.steps && job.steps[i] && job.steps[i].link;
+      if (link) {
+        const a = el('span', 'lk', link.label);
+        a.setAttribute('role', 'link');
+        a.tabIndex = 0;
+        a.appendChild(icon('external', 'xs'));
+        a.onclick = () => app.openLink({ url: link.url });
+        txt.appendChild(a);
+      }
+      li.append(mark, txt);
+      list.appendChild(li);
+    });
+    body.appendChild(list);
+    if (p === 'crosschain') {
+      const meta = el('div', 'meta');
+      const live = el('span');
+      live.append(icon('cloud', 'xs'), document.createTextNode('Live cross-chain transfer'));
+      job.elapsedEl = el('span', '', fmtElapsed(Date.now() - job.startedAt));
+      meta.append(live, job.elapsedEl);
+      body.appendChild(meta);
+    }
+    card.append(body);
   }
+  updatePill();
+}
+
+function updatePill() {
+  const pill = $('pill');
+  if (!jobs.length) return;
+  const active = jobs.filter((j) => !FINAL.includes(j.status)).length;
+  pill.hidden = false;
+  pill.replaceChildren(
+    active > 0 ? icon('loader', 'spin') : icon('check', 'ok'),
+    document.createTextNode(active > 0 ? 'Storing ' + active + ' file' + (active > 1 ? 's' : '') : 'All done'),
+  );
+}
+
+function settle(job, status, error) {
+  job.status = status;
+  if (error) job.error = error;
+  if (FINAL.includes(status) && !job.finishedAt) job.finishedAt = Date.now();
+  render(job);
 }
 
 async function handle(fileList) {
@@ -170,36 +324,39 @@ async function handle(fileList) {
   }
   const batch = [];
   for (const file of files) {
-    const row = addRow(file.name);
-    if (file.size > MAX_BYTES) { row.status = 'failed'; render(row, 'Larger than 5 MiB'); continue; }
-    batch.push({ file, row });
+    const job = addJob(file);
+    if (file.size > MAX_BYTES) { settle(job, 'failed', 'Larger than 5 MiB, so it was not uploaded. Nothing was charged.'); continue; }
+    batch.push({ file, job });
   }
-  const uploaded = await Promise.all(batch.map(async ({ file, row }) => {
+  const uploaded = await Promise.all(batch.map(async ({ file, job }) => {
     try {
       const res = await fetch(cfg.uploadUrl + '?filename=' + encodeURIComponent(file.name), { method: 'PUT', body: file });
-      if (!res.ok) throw new Error(await res.text() || 'Upload failed');
-      return { row, uploadId: (await res.json()).uploadId };
+      if (!res.ok) throw new Error((await res.text()) || 'Upload failed');
+      job.uploaded = true;
+      job.status = 'reserved';
+      render(job);
+      return { job, uploadId: (await res.json()).uploadId };
     } catch (e) {
-      row.status = 'failed'; render(row, e && e.message ? e.message : 'Upload failed');
+      settle(job, 'failed', e && e.message ? e.message : 'Upload failed');
       return null;
     }
   }));
   const ok = uploaded.filter(Boolean);
   if (!ok.length) return;
-  const byUpload = new Map(ok.map((u) => [u.uploadId, u.row]));
+  const byUpload = new Map(ok.map((u) => [u.uploadId, u.job]));
   try {
     const out = await app.callServerTool({ name: 'store_uploaded_files', arguments: { uploadIds: ok.map((u) => u.uploadId) } });
     const s = out.structuredContent || {};
     if (typeof s.storesLeft === 'number') { storesLeft = s.storesLeft; showLeft(); }
     for (const r of s.stores || []) {
-      const row = byUpload.get(r.uploadId);
-      if (!row) continue;
-      row.storeId = r.id ?? null;
-      row.status = r.status || 'failed';
-      render(row, r.error);
+      const job = byUpload.get(r.uploadId);
+      if (!job) continue;
+      job.storeId = r.id ?? null;
+      job.steps = r.progress || null;
+      settle(job, r.status || 'failed', r.error);
     }
   } catch (e) {
-    for (const u of ok) { u.row.status = 'failed'; render(u.row, 'Could not start the store'); }
+    for (const u of ok) settle(u.job, 'failed', "Couldn't start the store. Nothing was charged.");
   }
   poll();
 }
@@ -209,30 +366,32 @@ async function poll() {
   polling = true;
   try {
     for (;;) {
-      const open = rows.filter((r) => r.storeId && !FINAL.includes(r.status));
+      const open = jobs.filter((j) => j.storeId && !FINAL.includes(j.status));
       if (!open.length) break;
-      await new Promise((r) => setTimeout(r, 8000));
-      for (const row of open) {
+      await new Promise((r) => setTimeout(r, 4000));
+      for (const job of open) {
         try {
-          const out = await app.callServerTool({ name: 'store_status', arguments: { id: String(row.storeId) } });
+          const out = await app.callServerTool({ name: 'store_status', arguments: { id: String(job.storeId) } });
           const s = out.structuredContent || {};
-          if (s.status) { row.status = s.status; row.walrusUrl = s.walrusUrl; render(row, s.error); }
+          if (s.progress) job.steps = s.progress;
+          if (s.status) settle(job, s.status, s.error);
         } catch (e) { /* keep polling; the next tick retries */ }
       }
     }
-    const done = rows.filter((r) => r.storeId && FINAL.includes(r.status) && !r.announced);
+    const done = jobs.filter((j) => j.storeId && FINAL.includes(j.status) && !j.announced);
     if (done.length) {
-      done.forEach((r) => (r.announced = true));
-      const stored = done.filter((r) => r.status === 'proven');
+      done.forEach((j) => (j.announced = true));
       const text = 'Bosphor finished ' + done.length + ' file' + (done.length === 1 ? '' : 's') + ': ' +
-        done.map((r) => r.name + ' (store #' + r.storeId + ', ' + (r.status === 'proven' ? 'stored' : 'not stored') + ')').join(', ') +
+        done.map((j) => j.name + ' (store #' + j.storeId + ', ' + (j.status === 'proven' ? 'stored' : 'not stored') + ')').join(', ') +
         '. Summarize the result for me with the explorer links from store_status.';
-      if (stored.length || done.length) await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).catch(() => {});
+      await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).catch(() => {});
     }
   } finally {
     polling = false;
   }
 }
+
+setInterval(() => jobs.forEach((j) => { if (j.elapsedEl && !j.finishedAt) j.elapsedEl.textContent = fmtElapsed(Date.now() - j.startedAt); }), 1000);
 
 $('file').addEventListener('change', (e) => { handle(e.target.files); e.target.value = ''; });
 const drop = $('drop');

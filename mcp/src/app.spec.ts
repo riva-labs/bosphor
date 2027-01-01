@@ -84,7 +84,7 @@ before(async () => {
         readBlob: async () => new TextEncoder().encode('hello walrus'),
         intentHops: async () => null,
         baseUrl: base,
-        links: { evmTx: (h) => `tx:${h}`, evmAddress: (a) => `addr:${a}`, lzTx: (h) => `lz:${h}`, suiTx: (d) => `sui:${d}`, walrusBlob: (b) => `walrus:${b}` },
+        links: { evmTx: (h) => `tx:${h}`, evmAddress: (a) => `addr:${a}`, lzTx: (h) => `lz:${h}`, suiTx: (d) => `sui:${d}`, walrusBlob: (b) => `walrus:${b}`, walruscanBlob: (b) => `walruscan:${b}` },
         limit: 10,
       },
     }),

@@ -1,5 +1,5 @@
 import { formatEther } from 'ethers';
-import { fetchQuote, walrusBlobUrl, TESTNET, type Hex } from '@bosphor/sdk/evm';
+import { blobIdToBase64Url, fetchQuote, walrusBlobUrl, TESTNET, type Hex } from '@bosphor/sdk/evm';
 import { loadConfig } from './config.ts';
 import { createPool, migrate } from './db.ts';
 import { DEFAULT_POLICY } from './eligibility.ts';
@@ -55,6 +55,20 @@ const oauth = new BosphorOAuthProvider({
 
 const relayer = cfg.relayerUrl.replace(/\/+$/, '');
 
+// The picker polls store_status for every file it shows; share one read of the
+// relayer's public feed across those calls so they stay under its rate limit.
+let feedCache: { at: number; value: Promise<{ intentId: string; hops: IntentHop[] }[] | null> } | null = null;
+function recentIntents(): Promise<{ intentId: string; hops: IntentHop[] }[] | null> {
+  if (feedCache && Date.now() - feedCache.at < 4_000) return feedCache.value;
+  const value = (async () => {
+    const res = await fetch(`${relayer}/public/intents?limit=200`, { signal: AbortSignal.timeout(8_000) });
+    if (!res.ok) return null;
+    return ((await res.json()) as { intents?: { intentId: string; hops: IntentHop[] }[] }).intents ?? null;
+  })().catch(() => null);
+  feedCache = { at: Date.now(), value };
+  return value;
+}
+
 const app = createApp({
   baseUrl: cfg.baseUrl,
   oauth,
@@ -79,10 +93,8 @@ const app = createApp({
       return bytes;
     },
     async intentHops(intentId) {
-      const res = await fetch(`${relayer}/public/intents?limit=200`, { signal: AbortSignal.timeout(8_000) });
-      if (!res.ok) return null;
-      const body = (await res.json()) as { intents?: { intentId: string; hops: IntentHop[] }[] };
-      return body.intents?.find((i) => i.intentId.toLowerCase() === intentId.toLowerCase())?.hops ?? null;
+      const feed = await recentIntents();
+      return feed?.find((i) => i.intentId.toLowerCase() === intentId.toLowerCase())?.hops ?? null;
     },
     links: {
       evmTx: (h) => `${TESTNET.evm.explorerUrl}/tx/${h}`,
@@ -90,6 +102,7 @@ const app = createApp({
       lzTx: (h) => `${TESTNET.layerZeroScanUrl}/tx/${h}`,
       suiTx: (d) => `https://suiscan.xyz/testnet/tx/${d}`,
       walrusBlob: (b) => walrusBlobUrl(b as Hex),
+      walruscanBlob: (b) => `https://walruscan.com/testnet/blob/${blobIdToBase64Url(b as Hex)}`,
     },
   },
 });
