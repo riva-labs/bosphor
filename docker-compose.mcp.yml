@@ -1,0 +1,22 @@
+# Bosphor MCP connector (mcp.bosphor.xyz): lets developers try Bosphor from
+# Claude, ChatGPT and Gemini. Runs against the hosted testnet and joins the main
+# stack's network for Postgres (database bosphor_mcp) and Prometheus.
+#   docker compose -f docker-compose.mcp.yml up -d --build
+services:
+  mcp:
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile
+    image: bosphor-mcp:testnet
+    container_name: bosphor-mcp
+    env_file: ./mcp/.env
+    ports:
+      # Loopback only: the public path is the Cloudflare tunnel.
+      - "127.0.0.1:3030:3030"
+    networks:
+      - bosphor_default
+    restart: unless-stopped
+
+networks:
+  bosphor_default:
+    external: true

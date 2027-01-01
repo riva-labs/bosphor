@@ -14,6 +14,7 @@ jobs:
       solana: ${{ steps.filter.outputs.solana }}
       relayer_image: ${{ steps.filter.outputs.relayer_image }}
       canary_image: ${{ steps.filter.outputs.canary_image }}
+      mcp: ${{ steps.filter.outputs.mcp }}
     steps:
       - uses: actions/checkout@v7
 
@@ -29,6 +30,11 @@ jobs:
               - '.github/workflows/ci.yml'
             canary_image:
               - 'canary/**'
+              - 'sdk/**'
+              - 'tsconfig.base.json'
+              - '.github/workflows/ci.yml'
+            mcp:
+              - 'mcp/**'
               - 'sdk/**'
               - 'tsconfig.base.json'
               - '.github/workflows/ci.yml'
@@ -353,3 +359,48 @@ jobs:
             echo "::error::Em dash (U+2014) found in tracked files. Use a hyphen, comma, or period per the brand rule."
             exit 1
           fi
+
+  mcp-tests:
+    name: MCP Connector Tests
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      # The connector depends on the sibling SDK via file:../sdk, installed as a
+      # copied package, so the SDK's dist must exist first.
+      - name: Build SDK
+        run: npm ci && npm run build
+        working-directory: sdk
+
+      # npm install (not ci): the copied SDK's own deps are resolved at install
+      # time, the same way the canary and the image install it.
+      - name: Install dependencies
+        run: npm install --install-links
+        working-directory: mcp
+
+      - name: Typecheck
+        run: npm run typecheck
+        working-directory: mcp
+
+      - name: Test
+        run: npm test
+        working-directory: mcp
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: mcp/Dockerfile
+          push: false
+          cache-from: type=gha,scope=mcp-image
+          cache-to: type=gha,mode=max,scope=mcp-image

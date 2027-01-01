@@ -1,0 +1,140 @@
+import express, { type Request, type Response } from 'express';
+import { fileURLToPath } from 'node:url';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { createOAuthMetadata, getOAuthProtectedResourceMetadataUrl, mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js';
+import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
+import type { BosphorOAuthProvider } from './oauth.ts';
+import { SCOPE } from './oauth.ts';
+import { landingPage } from './pages.ts';
+import { buildServer, type ToolDeps } from './tools.ts';
+import type { UploadSlots } from './uploads.ts';
+import type { Metrics } from './metrics.ts';
+import { MAX_STORE_BYTES } from './content.ts';
+
+/**
+ * HTTP surface on one origin. The root path is both the landing page (browsers)
+ * and the MCP endpoint (MCP clients), so the link we hand out is the link that
+ * gets pasted into an assistant.
+ */
+export interface AppDeps {
+  baseUrl: URL;
+  oauth: BosphorOAuthProvider;
+  tools: ToolDeps;
+  uploads: UploadSlots;
+  metrics: Metrics;
+}
+
+/** A browser asking for the page, as opposed to an MCP client. */
+function wantsHtml(req: Request): boolean {
+  const accept = req.get('accept') ?? '';
+  return req.method === 'GET' && accept.includes('text/html') && !accept.includes('text/event-stream');
+}
+
+export function createApp(deps: AppDeps): express.Express {
+  const app = express();
+  // Behind the Cloudflare tunnel: one proxy hop, so req.ip is the client.
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  const publicDir = fileURLToPath(new URL('../public', import.meta.url));
+  app.use('/brand', express.static(`${publicDir}/brand`, { maxAge: '7d' }));
+
+  app.get('/healthz', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  // Prometheus scrapes over the compose network; never expose metrics through
+  // the tunnel (Cloudflare adds cf-connecting-ip to every edge request).
+  app.get('/metrics', async (req, res) => {
+    if (req.get('cf-connecting-ip')) {
+      res.status(404).end();
+      return;
+    }
+    res.type(deps.metrics.registry.contentType).send(await deps.metrics.registry.metrics());
+  });
+
+  // Advertise Client ID Metadata Document support next to the standard metadata.
+  app.get('/.well-known/oauth-authorization-server', (_req, res) => {
+    res.json({
+      ...createOAuthMetadata({ provider: deps.oauth, issuerUrl: deps.baseUrl, scopesSupported: [SCOPE] }),
+      client_id_metadata_document_supported: true,
+    });
+  });
+
+  app.use(
+    mcpAuthRouter({
+      provider: deps.oauth,
+      issuerUrl: deps.baseUrl,
+      resourceServerUrl: deps.baseUrl,
+      scopesSupported: [SCOPE],
+      resourceName: 'Bosphor',
+      serviceDocumentationUrl: new URL('https://docs.bosphor.xyz/docs/try-with-ai'),
+    }),
+  );
+  app.use(deps.oauth.routes());
+
+  // The widget PUTs the picked file here from the host's sandbox origin. The
+  // unguessable, single-use slot id is the credential, so any origin may call.
+  app.options('/upload/:id', (_req, res) => {
+    res.set({
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'PUT',
+      'access-control-allow-headers': 'content-type',
+      'access-control-max-age': '600',
+    });
+    res.status(204).end();
+  });
+  app.put(
+    '/upload/:id',
+    express.raw({ type: () => true, limit: MAX_STORE_BYTES }),
+    async (req: Request, res: Response) => {
+      res.set('access-control-allow-origin', '*');
+      const bytes = Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : new Uint8Array();
+      const filename = typeof req.query.filename === 'string' ? req.query.filename.slice(0, 200) : null;
+      const ok = await deps.uploads.fill(String(req.params.id), bytes, filename);
+      if (!ok) {
+        res.status(410).type('text').send('This upload link has expired or was already used. Open the file picker again.');
+        return;
+      }
+      res.json({ ok: true, size: bytes.length });
+    },
+  );
+
+  const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(deps.baseUrl);
+  const bearer = requireBearerAuth({ verifier: deps.oauth, requiredScopes: [SCOPE], resourceMetadataUrl });
+
+  const mcp = async (req: Request, res: Response) => {
+    const userId = req.auth?.extra?.userId as number | undefined;
+    if (typeof userId !== 'number') {
+      res.status(401).end();
+      return;
+    }
+    // Stateless: one server and transport per request, scoped to this user.
+    const server = buildServer(deps.tools, userId);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on('close', () => {
+      void transport.close();
+      void server.close();
+    });
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  };
+
+  app.get('/', (req, res, next) => {
+    if (wantsHtml(req)) {
+      res.type('html').send(landingPage(deps.baseUrl.toString()));
+      return;
+    }
+    next();
+  });
+  app.post('/', express.json({ limit: '8mb' }), bearer, mcp);
+  app.get('/', bearer, (_req, res) => {
+    // Stateless server: no standalone SSE stream.
+    res.status(405).set('allow', 'POST').end();
+  });
+  app.delete('/', (_req, res) => {
+    res.status(405).set('allow', 'POST').end();
+  });
+
+  return app;
+}

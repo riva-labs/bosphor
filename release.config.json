@@ -36,6 +36,15 @@
       "changelog": "sdk/CHANGELOG.md",
       "tagPrefix": "sdk-v",
       "scopes": ["sdk"]
+    },
+    {
+      "name": "mcp",
+      "dir": "mcp",
+      "type": "node",
+      "versionFile": "mcp/package.json",
+      "changelog": "mcp/CHANGELOG.md",
+      "tagPrefix": "mcp-v",
+      "scopes": ["mcp"]
     }
   ]
 }
