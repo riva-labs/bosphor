@@ -1,6 +1,5 @@
 import { parseEther } from 'ethers';
 import { TESTNET } from '@bosphor/sdk/evm';
-import { parseLoginList } from './eligibility.ts';
 
 /** Runtime configuration, read once from the environment. Missing secrets fail startup. */
 export interface Config {
@@ -14,7 +13,6 @@ export interface Config {
   evmRpcUrl: string;
   relayerUrl: string;
   storeLimit: number;
-  extraExcludedLogins: string[];
   perStoreBudgetWei: bigint;
   gasReserveWei: bigint;
   faucetFloorWei: bigint;
@@ -40,7 +38,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     evmRpcUrl: env.EVM_RPC_URL ?? TESTNET.evm.rpcUrl,
     relayerUrl: env.RELAYER_URL ?? TESTNET.relayerUrl,
     storeLimit: Number(env.MCP_STORE_LIMIT ?? 10),
-    extraExcludedLogins: parseLoginList(env.MCP_EXCLUDED_GITHUB_LOGINS),
     perStoreBudgetWei: parseEther(env.MCP_PER_STORE_BUDGET_ETH ?? '0.002'),
     gasReserveWei: parseEther(env.MCP_GAS_RESERVE_ETH ?? '0.0005'),
     faucetFloorWei: parseEther(env.MCP_FAUCET_FLOOR_ETH ?? '0.2'),

@@ -1,8 +1,9 @@
 /**
- * Who may use the connector. The M4 KPI counts unique developers unaffiliated
- * with the grantee, so each user is a GitHub account that looks like a real
- * developer: old enough and with public work. Grantee accounts may sign in but
- * never count toward the KPI and get no wallet.
+ * Who may use the connector: a GitHub account that looks like a real developer,
+ * old enough and with public work. Anyone who passes may use the trial,
+ * including the Bosphor team; team accounts are left out of the KPI export
+ * instead (see GRANTEE_LOGINS), since the M4 KPI counts only unaffiliated
+ * developers.
  */
 
 /** The GitHub profile fields the policy reads. */
@@ -17,8 +18,6 @@ export interface GithubProfile {
 export interface EligibilityPolicy {
   minAccountAgeDays: number;
   minPublicRepos: number;
-  /** Lower-cased GitHub logins of the grantee team. */
-  excludedLogins: readonly string[];
 }
 
 export type Eligibility = { eligible: true } | { eligible: false; reason: string };
@@ -26,9 +25,10 @@ export type Eligibility = { eligible: true } | { eligible: false; reason: string
 export const DEFAULT_POLICY: EligibilityPolicy = {
   minAccountAgeDays: 30,
   minPublicRepos: 1,
-  // AGREEMENT.md Appendix 1: the grantee's GitHub accounts.
-  excludedLogins: ['ozb3', 'aliercanozgokce'],
 };
+
+/** AGREEMENT.md Appendix 1: the grantee's GitHub accounts (lower-cased), never counted in the KPI. */
+export const GRANTEE_LOGINS: readonly string[] = ['ozb3', 'aliercanozgokce'];
 
 const DAY_MS = 86_400_000;
 
@@ -37,12 +37,6 @@ export function checkEligibility(
   policy: EligibilityPolicy = DEFAULT_POLICY,
   now: number = Date.now(),
 ): Eligibility {
-  if (policy.excludedLogins.includes(profile.login.toLowerCase())) {
-    return {
-      eligible: false,
-      reason: 'This GitHub account belongs to the Bosphor team, so it cannot join the developer trial.',
-    };
-  }
   const created = Date.parse(profile.createdAt);
   if (!Number.isFinite(created)) {
     return { eligible: false, reason: 'GitHub did not report when this account was created.' };

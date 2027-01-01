@@ -32,10 +32,9 @@ test('rejects an account with no public repository', () => {
   assert.match((r as { reason: string }).reason, /public repository/);
 });
 
-test('rejects grantee accounts case-insensitively', () => {
+test('lets Bosphor team accounts in (the KPI export leaves them out)', () => {
   const r = checkEligibility(profile({ login: 'AliErcanOzgokce' }), DEFAULT_POLICY, NOW);
-  assert.equal(r.eligible, false);
-  assert.match((r as { reason: string }).reason, /Bosphor team/);
+  assert.equal(r.eligible, true);
 });
 
 test('rejects an unparseable creation date instead of guessing', () => {
