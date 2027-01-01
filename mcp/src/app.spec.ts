@@ -243,6 +243,14 @@ test('tools: whoami, store_text, status, list and read back', async () => {
 
   const read = await client.callTool({ name: 'read_file', arguments: { id } });
   assert.match((read.content as { text: string }[])[0]!.text, /hello walrus/);
+
+  // No id needed: the latest store is used, so the assistant never has to ask.
+  const latest = await client.callTool({ name: 'store_status', arguments: {} });
+  assert.equal(String((latest.structuredContent as { id: number }).id), id);
+  const latestRead = await client.callTool({ name: 'read_file', arguments: {} });
+  assert.match((latestRead.content as { text: string }[])[0]!.text, /hello walrus/);
+  const price = await client.callTool({ name: 'quote', arguments: {} });
+  assert.equal((price.structuredContent as { sizeBytes: number }).sizeBytes, 1024 * 1024);
   await client.close();
 });
 
