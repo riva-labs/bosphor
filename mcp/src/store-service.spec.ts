@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryStoreRepo } from './memory-store-repo.ts';
-import { StoreService, StoreRejectedError, type BosphorClientLike, type Funder } from './store-service.ts';
+import { StoreService, StoreRejectedError, failedBeforeBroadcast, type BosphorClientLike, type Funder } from './store-service.ts';
 
 const text = (s: string) => new TextEncoder().encode(s);
 const QUOTE = { escrowNative: 900n, forwardNative: 100n, totalNative: 1000n };
@@ -125,4 +125,71 @@ test('resume releases unpaid stores, fails half-submitted ones and finishes in-f
   assert.equal(byId(b).status, 'failed');
   assert.equal(byId(b).counted, true);
   assert.equal(byId(c).status, 'proven');
+});
+
+function estimateGasError() {
+  return Object.assign(new Error('missing revert data (action="estimateGas", data=null)'), {
+    code: 'CALL_EXCEPTION',
+    action: 'estimateGas',
+  });
+}
+
+test('a submit that fails at gas estimation (RPC lag after funding) is retried', async () => {
+  const repo = new MemoryStoreRepo();
+  let attempts = 0;
+  const client = {
+    ...fakeClient(),
+    async submitPaid() {
+      attempts++;
+      if (attempts < 3) throw estimateGasError();
+      return { intentId: `0x${'a'.repeat(64)}`, txHash: '0xtx' };
+    },
+  };
+  const svc = new StoreService({
+    repo,
+    wallets: { forUser: async () => ({ address: '0xabc', client }) },
+    funder: { ensureFunds: async () => {} },
+    limit: 2,
+    maxBytes: 1024,
+    proofTimeoutMs: 1000,
+    waitForSubmitMs: 5000,
+    submitRetryDelayMs: 1,
+  });
+  await svc.startStore(1, { source: 'text', filename: null, bytes: text('x') });
+  await svc.drain();
+  assert.equal(attempts, 3);
+  assert.equal(repo.rows[0]!.status, 'proven');
+});
+
+test('a submit that fails after the transaction may have been sent is not retried', async () => {
+  const repo = new MemoryStoreRepo();
+  let attempts = 0;
+  const client = {
+    ...fakeClient(),
+    async submitPaid(): Promise<{ intentId: string; txHash: string }> {
+      attempts++;
+      throw Object.assign(new Error('transaction receipt timeout'), { code: 'TIMEOUT' });
+    },
+  };
+  const svc = new StoreService({
+    repo,
+    wallets: { forUser: async () => ({ address: '0xabc', client }) },
+    funder: { ensureFunds: async () => {} },
+    limit: 2,
+    maxBytes: 1024,
+    proofTimeoutMs: 1000,
+    waitForSubmitMs: 1000,
+    submitRetryDelayMs: 1,
+  });
+  await svc.startStore(1, { source: 'text', filename: null, bytes: text('x') });
+  await svc.drain();
+  assert.equal(attempts, 1);
+  assert.equal(repo.rows[0]!.status, 'failed');
+});
+
+test('only gas-estimation failures count as failed before broadcast', () => {
+  assert.equal(failedBeforeBroadcast(estimateGasError()), true);
+  assert.equal(failedBeforeBroadcast(new Error('wrapped: missing revert data (action="estimateGas", data=null)')), true);
+  assert.equal(failedBeforeBroadcast(Object.assign(new Error('x'), { code: 'CALL_EXCEPTION', action: 'sendTransaction' })), false);
+  assert.equal(failedBeforeBroadcast(new Error('nonce too low')), false);
 });

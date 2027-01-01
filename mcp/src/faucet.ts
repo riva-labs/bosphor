@@ -61,5 +61,18 @@ export class Faucet implements Funder {
     const tx = await this.wallet.sendTransaction({ to: address, value: amount });
     const receipt = await tx.wait();
     if (!receipt || receipt.status !== 1) throw new Error(`faucet transfer ${tx.hash} failed`);
+    await this.waitForVisibleBalance(address, valueWei + this.o.gasReserveWei);
+  }
+
+  /**
+   * The public RPC is load-balanced: the next call can land on a backend a block
+   * behind the one that confirmed the transfer. Wait until the new balance is
+   * visible so the store's gas estimate does not see an empty wallet.
+   */
+  private async waitForVisibleBalance(address: string, needWei: bigint): Promise<void> {
+    for (let i = 0; i < 15; i++) {
+      if ((await this.provider.getBalance(address)) >= needWei) return;
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
   }
 }
