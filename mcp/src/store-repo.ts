@@ -54,6 +54,8 @@ export interface StoreRepo {
   /** A user's store by row id or intent id. */
   get(userId: number, ref: string): Promise<StoreRecord | null>;
   listByUser(userId: number): Promise<StoreRecord[]>;
+  /** Any user's store by intent id (for the public receipt page). */
+  getByIntent(intentId: string): Promise<StoreRecord | null>;
   countUsed(userId: number): Promise<number>;
   /** Stores a restart must pick up again (submitted or uploaded, not final). */
   inFlight(): Promise<StoreRecord[]>;
@@ -147,6 +149,11 @@ export class PgStoreRepo implements StoreRepo {
       `SELECT ${COLUMNS} FROM stores WHERE user_id = $1 AND ${byId ? 'id = $2::int' : 'lower(intent_id) = lower($2)'}`,
       [userId, ref],
     );
+    return res.rows[0] ? toRecord(res.rows[0]) : null;
+  }
+
+  async getByIntent(intentId: string): Promise<StoreRecord | null> {
+    const res = await this.pool.query(`SELECT ${COLUMNS} FROM stores WHERE lower(intent_id) = lower($1)`, [intentId]);
     return res.rows[0] ? toRecord(res.rows[0]) : null;
   }
 
