@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3 (2027-01-01)
+
+### Bug Fixes
+
+- fix(mcp): never make the assistant ask for ids or sizes
+
 ## 0.2.2 (2027-01-01)
 
 ### Bug Fixes
