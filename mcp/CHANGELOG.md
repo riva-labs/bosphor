@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 (2027-01-01)
+
+### Bug Fixes
+
+- fix(mcp): wait until a faucet top-up is visible before submitting
+- fix(mcp): retry a submit that failed at gas estimation after funding
+
 ## 0.1.2 (2027-01-01)
 
 ### Bug Fixes
