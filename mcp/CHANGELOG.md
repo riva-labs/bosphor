@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 (2027-01-01)
+
+### Features
+
+- feat(mcp): allow a per-user store limit
+
+### Bug Fixes
+
+- fix(mcp): link only Etherscan and Walruscan, never raw aggregator URLs
+- fix(mcp): stop the picker from posting a chat message in the user's name
+
 ## 0.3.1 (2027-01-01)
 
 ### Bug Fixes
