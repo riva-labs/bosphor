@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (2027-01-01)
+
+### Features
+
+- feat(mcp): show each picked file's round-trip as a stepper with live links
+- feat(mcp): return step progress from store_status and share one relayer feed read
+- feat(mcp): describe a store's round-trip as followable steps
+
 ## 0.2.3 (2027-01-01)
 
 ### Bug Fixes
