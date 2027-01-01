@@ -5,6 +5,7 @@
   "root": true,
   "pages": [
     "index",
+    "try-with-ai",
     "quickstart",
     "how-it-works",
     "ai-assistants",

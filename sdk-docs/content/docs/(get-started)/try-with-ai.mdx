@@ -1,0 +1,136 @@
+---
+title: Try Bosphor with AI
+description: Add one link to Claude, ChatGPT or Gemini and store a file on Walrus from Ethereum Sepolia by chatting. No install, no wallet, no gas.
+---
+
+The fastest way to see Bosphor work is to let your AI assistant drive it. Add the
+Bosphor connector to Claude, ChatGPT or Gemini, sign in with GitHub, and ask it to
+store a photo or a note. Bosphor pays on Ethereum Sepolia, carries the intent over
+LayerZero to Sui, stores the file on Walrus, and brings the storage proof back to
+Sepolia. Your assistant shows an explorer link for every hop.
+
+You do not install anything, create a wallet, or find testnet ETH. The connector
+creates a Sepolia testnet wallet for you and funds it.
+
+## The link
+
+```text
+https://mcp.bosphor.xyz
+```
+
+Open it in a browser for a one-page setup guide, or paste it straight into your
+assistant as a custom connector.
+
+## Add it to your assistant
+
+<Tabs groupId="assistant" persist items={['Claude', 'ChatGPT', 'Gemini']}>
+
+<Tab value="Claude">
+<Steps>
+<Step>
+Open [claude.ai](https://claude.ai), go to **Settings**, then **Connectors**.
+</Step>
+<Step>
+Click **Add custom connector**, name it `Bosphor`, and paste `https://mcp.bosphor.xyz`.
+</Step>
+<Step>
+Click **Connect** and sign in with GitHub.
+</Step>
+<Step>
+In a new chat, say **Try Bosphor**. To store a photo, ask for it and pick the file in
+the picker that appears in the chat.
+</Step>
+</Steps>
+</Tab>
+
+<Tab value="ChatGPT">
+<Steps>
+<Step>
+Open [chatgpt.com](https://chatgpt.com), go to **Settings**, then **Apps**.
+</Step>
+<Step>
+Under **Advanced settings**, turn on **Developer mode**.
+</Step>
+<Step>
+Click **Create app**, name it `Bosphor`, paste `https://mcp.bosphor.xyz`, and choose
+**OAuth**. Sign in with GitHub.
+</Step>
+<Step>
+In a new chat, add Bosphor from the **+** menu and say **Try Bosphor**. You can attach
+a photo to your message and ask ChatGPT to store it.
+</Step>
+</Steps>
+</Tab>
+
+<Tab value="Gemini">
+<Steps>
+<Step>
+Open [gemini.google.com](https://gemini.google.com), go to **Settings**, then **Apps**.
+</Step>
+<Step>
+Choose **Add a custom app** and paste `https://mcp.bosphor.xyz`.
+</Step>
+<Step>
+Sign in with GitHub.
+</Step>
+<Step>
+In a new chat, say **Try Bosphor**. Ask Gemini to write something and store it, or give
+it a public `https://` link to a file.
+</Step>
+</Steps>
+</Tab>
+
+</Tabs>
+
+<Callout type="info" title="Menus move around">
+If you cannot find the option, search your assistant's settings for "custom connector"
+or "custom app". Some plans limit how many custom connectors you can add.
+</Callout>
+
+## Things to ask
+
+- "Try Bosphor: store a photo on Walrus for me."
+- "Write a short poem about the Bosphorus and store it permanently with Bosphor."
+- "Store this file: https://example.com/diagram.png"
+- "Show the files I stored with Bosphor and their proofs."
+- "Read my last stored file back from Walrus."
+
+## What the connector can do
+
+| Tool | What it does |
+|------|--------------|
+| `whoami` | Your GitHub account, trial wallet, balance, and free stores left |
+| `quote` | The price of a store of a given size, in Sepolia ETH, with a USD breakdown |
+| `open_uploader` | Shows a file picker in the chat (Claude, ChatGPT) |
+| `store_attachment` | Stores a file you attached to your message (ChatGPT) |
+| `store_text` | Stores text the assistant wrote or you pasted |
+| `store_url` | Downloads a public `https://` file and stores it |
+| `store_status` | Where a store is: Sepolia, LayerZero, Sui, Walrus, proof back, with explorer links |
+| `list_my_files` | Everything you stored, with Walrus links |
+| `read_file` | Reads a stored file back from Walrus |
+
+Each store is a real, paid Bosphor round-trip from your own trial wallet, the same
+`storePriced()` flow the [SDK](/docs/quickstart) runs. A round-trip usually takes one
+to three minutes.
+
+## Limits
+
+- Testnet only: Ethereum Sepolia, Sui testnet, Walrus testnet.
+- 10 free stores per GitHub account, up to 5 MiB each: images (PNG, JPEG, GIF, WebP),
+  PDF, or text.
+- Your GitHub account needs to be at least 30 days old with at least one public
+  repository.
+- Files on Walrus are public. Do not store anything private.
+
+## Your data
+
+When you connect, the consent screen tells you what we record: your GitHub username,
+your trial wallet, and the stores you make. Bosphor may use these in its milestone
+report to the Walrus Foundation. The connector never asks for a private key and never
+shows you one; the trial wallet exists only to pay for your testnet stores.
+
+## Build it into your app
+
+The connector is a thin layer over the SDK. To run the same flow from your own code,
+follow the [Quickstart](/docs/quickstart), or clone a starter from
+[Examples](/docs/examples).
