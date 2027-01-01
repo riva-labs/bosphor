@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 (2027-01-01)
+
+### Features
+
+- feat(mcp): compact, expandable file rows in a fixed-height picker list
+
 ## 0.4.0 (2027-01-01)
 
 ### Features

@@ -81,10 +81,20 @@ svg.i.xs { width: 12px; height: 12px; }
   border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 500; color: var(--foreground); box-shadow: var(--shadow-sm); }
 .pill .spin { color: var(--primary); }
 .pill .ok { color: var(--success); }
-.jobs { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
-.job { border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.4); background: var(--card); padding: 14px; box-shadow: var(--shadow-sm); }
-.job-top { display: flex; align-items: flex-start; gap: 10px; }
-.ico { margin-top: 2px; width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; flex: none;
+.jobs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 340px; overflow-y: auto; padding-right: 2px; }
+.jobs[hidden] { display: none; }
+.job { border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.4); background: var(--card); padding: 10px 12px; box-shadow: var(--shadow-sm); }
+.job-top { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.job-top .right { display: flex; align-items: center; gap: 8px; flex: none; }
+.chev { color: var(--muted-foreground); transition: transform 150ms; }
+.job.open .chev { transform: rotate(180deg); }
+.segs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin-top: 8px; }
+.segs i { height: 4px; border-radius: 999px; background: var(--secondary); }
+.segs i.done { background: var(--success); }
+.segs i.active { background: var(--primary); animation: pulse 1.4s ease-in-out infinite; }
+.segs i.failed { background: var(--destructive); }
+.pill { cursor: pointer; }
+.ico { width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center; flex: none;
   background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); }
 .ico.ok { background: color-mix(in srgb, var(--success) 10%, transparent); color: var(--success); }
 .ico.bad { background: color-mix(in srgb, var(--destructive) 10%, transparent); color: var(--destructive); }
@@ -93,7 +103,7 @@ svg.i.xs { width: 12px; height: 12px; }
 .who { min-width: 0; flex: 1; }
 .name { font-size: 14px; font-weight: 500; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .headline { font-size: 12px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.body { margin-top: 12px; }
+.body { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 .bar { height: 6px; width: 100%; border-radius: 999px; background: var(--secondary); overflow: hidden; }
 .bar > i { display: block; height: 100%; width: 40%; border-radius: 999px; background: var(--primary); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
@@ -112,7 +122,7 @@ svg.i.xs { width: 12px; height: 12px; }
 .lk { display: inline-flex; align-items: center; gap: 4px; margin-top: 1px; font-size: 12px; font-weight: 500; color: var(--primary); cursor: pointer; }
 .lk:hover { text-decoration: underline; }
 .err { margin-top: 12px; font-size: 12px; color: var(--destructive); }
-@media (prefers-reduced-motion: reduce) { .spin, .bar > i, .ico.pop svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .spin, .bar > i, .segs i.active, .ico.pop svg { animation: none; } }
 `;
 
 // lucide icons, as in the dApp (check, loader-2, alert-circle, external-link, cloud-upload).
@@ -121,6 +131,7 @@ const ICONS = {
   loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
   alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
   external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
   cloud: '<path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/>',
 };
 
@@ -141,7 +152,7 @@ export function uploadWidgetHtml(): string {
   </label>
   <div class="left" id="left"></div>
   <div class="note" id="note" hidden></div>
-  <div id="pill" class="pill" hidden></div>
+  <button type="button" id="pill" class="pill" hidden></button>
   <div class="jobs" id="jobs"></div>
 </div>
 <script type="module">${appBridgeScript()}</script>
@@ -218,7 +229,7 @@ function headline(job) {
 
 function addJob(file) {
   const job = { file, name: file.name, size: file.size, startedAt: Date.now(), finishedAt: null,
-    uploaded: false, storeId: null, status: 'uploading', steps: null, error: null, lastPhase: null };
+    uploaded: false, storeId: null, status: 'uploading', steps: null, error: null, lastPhase: null, open: false };
   job.card = el('div', 'job');
   $('jobs').append(job.card);
   jobs.push(job);
@@ -232,34 +243,66 @@ function hopStates(job) {
   return ['active', 'pending', 'pending', 'pending', 'pending'];
 }
 
+function activeLabel(job) {
+  const states = hopStates(job);
+  const i = states.findIndex((st) => st === 'active' || st === 'failed');
+  return i >= 0 ? HOPS[i] : HOPS[HOPS.length - 1];
+}
+
+function subText(job) {
+  const p = phase(job);
+  const elapsed = fmtElapsed((job.finishedAt || Date.now()) - job.startedAt);
+  if (p === 'uploading') return 'Uploading · ' + fmtBytes(job.size);
+  if (p === 'crosschain') return activeLabel(job) + ' · ' + elapsed;
+  if (p === 'done') return 'Stored permanently · ' + elapsed;
+  return job.error || "Couldn't store. Nothing was charged.";
+}
+
+function linkChip(link, short) {
+  const a = el('span', 'lk', short || link.label);
+  a.setAttribute('role', 'link');
+  a.tabIndex = 0;
+  a.appendChild(icon('external', 'xs'));
+  a.onclick = (e) => { e.stopPropagation(); app.openLink({ url: link.url }); };
+  return a;
+}
+
+// One compact row per file; the hop list opens on click so a batch of ten
+// keeps the chat short.
 function render(job) {
   const p = phase(job);
   const card = job.card;
+  card.className = 'job' + (job.open ? ' open' : '');
   card.replaceChildren();
   const top = el('div', 'job-top');
+  top.setAttribute('role', 'button');
+  top.tabIndex = 0;
+  top.setAttribute('aria-expanded', String(!!job.open));
+  top.onclick = () => { job.open = !job.open; render(job); };
   const ico = el('span', 'ico' + (p === 'done' ? ' ok' : p === 'error' ? ' bad' : ''));
   if (p !== job.lastPhase && p === 'done') ico.classList.add('pop');
   job.lastPhase = p;
-  ico.appendChild(p === 'done' ? icon('check') : p === 'error' ? icon('alert') : icon('loader', 'spin'));
+  ico.appendChild(p === 'done' ? icon('check', 'sm') : p === 'error' ? icon('alert', 'sm') : icon('loader', 'sm spin'));
   const who = el('div', 'who');
-  who.append(el('div', 'name', job.name), el('div', 'headline', headline(job)));
-  top.append(ico, who);
+  job.subEl = el('div', 'headline', subText(job));
+  if (p === 'error') job.subEl.style.color = 'var(--destructive)';
+  who.append(el('div', 'name', job.name), job.subEl);
+  const right = el('div', 'right');
+  const walrus = job.steps && job.steps.find((st) => st.key === 'stored_walrus' && st.link);
+  if (p === 'done' && walrus) right.appendChild(linkChip(walrus.link, 'Walruscan'));
+  if (p !== 'error') right.appendChild(icon('chevron', 'sm chev'));
+  top.append(ico, who, right);
   card.append(top);
+  if (p === 'error') { updatePill(); return; }
 
-  if (p === 'error') {
-    card.append(el('div', 'err', job.error || "Couldn't store this file. Nothing was charged."));
-  } else if (p === 'uploading') {
-    const body = el('div', 'body');
-    const bar = el('div', 'bar');
-    bar.appendChild(el('i'));
-    const meta = el('div', 'meta');
-    meta.append(el('span', '', fmtBytes(job.size)), el('span', '', 'Preparing'));
-    body.append(bar, meta);
-    card.append(body);
-  } else {
+  const states = p === 'uploading' ? ['active', 'pending', 'pending', 'pending', 'pending'] : hopStates(job);
+  const segs = el('div', 'segs');
+  states.forEach((st) => segs.appendChild(el('i', st)));
+  card.append(segs);
+
+  if (job.open && p !== 'uploading') {
     const body = el('div', 'body');
     const list = el('ol', 'hops');
-    const states = hopStates(job);
     HOPS.forEach((label, i) => {
       const st = states[i] || 'pending';
       const li = el('li', 'hop ' + st);
@@ -268,14 +311,7 @@ function render(job) {
       const txt = el('div', 'txt');
       txt.appendChild(el('div', 'lbl', label));
       const link = job.steps && job.steps[i] && job.steps[i].link;
-      if (link) {
-        const a = el('span', 'lk', link.label);
-        a.setAttribute('role', 'link');
-        a.tabIndex = 0;
-        a.appendChild(icon('external', 'xs'));
-        a.onclick = () => app.openLink({ url: link.url });
-        txt.appendChild(a);
-      }
+      if (link) txt.appendChild(linkChip(link));
       li.append(mark, txt);
       list.appendChild(li);
     });
@@ -284,8 +320,7 @@ function render(job) {
       const meta = el('div', 'meta');
       const live = el('span');
       live.append(icon('cloud', 'xs'), document.createTextNode('Live cross-chain transfer'));
-      job.elapsedEl = el('span', '', fmtElapsed(Date.now() - job.startedAt));
-      meta.append(live, job.elapsedEl);
+      meta.append(live, el('span', '', fmtElapsed(Date.now() - job.startedAt)));
       body.appendChild(meta);
     }
     card.append(body);
@@ -298,10 +333,14 @@ function updatePill() {
   if (!jobs.length) return;
   const active = jobs.filter((j) => !FINAL.includes(j.status)).length;
   pill.hidden = false;
+  const stored = jobs.filter((j) => j.status === 'proven').length;
+  pill.setAttribute('aria-expanded', String(!$('jobs').hidden));
   pill.replaceChildren(
     active > 0 ? icon('loader', 'spin') : icon('check', 'ok'),
-    document.createTextNode(active > 0 ? 'Storing ' + active + ' file' + (active > 1 ? 's' : '') : 'All done'),
+    document.createTextNode(active > 0 ? 'Storing ' + active + ' file' + (active > 1 ? 's' : '') + ' · ' + stored + ' done' : stored + ' of ' + jobs.length + ' stored'),
+    icon('chevron', 'sm chev'),
   );
+  pill.querySelector('.chev').style.transform = $('jobs').hidden ? 'rotate(180deg)' : '';
 }
 
 function settle(job, status, error) {
@@ -395,7 +434,8 @@ async function poll() {
   }
 }
 
-setInterval(() => jobs.forEach((j) => { if (j.elapsedEl && !j.finishedAt) j.elapsedEl.textContent = fmtElapsed(Date.now() - j.startedAt); }), 1000);
+setInterval(() => jobs.forEach((j) => { if (j.subEl && !j.finishedAt && phase(j) === 'crosschain') j.subEl.textContent = subText(j); }), 1000);
+$('pill').addEventListener('click', () => { $('jobs').hidden = !$('jobs').hidden; updatePill(); });
 
 $('file').addEventListener('change', (e) => { handle(e.target.files); e.target.value = ''; });
 const drop = $('drop');
