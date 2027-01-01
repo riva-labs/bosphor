@@ -96,6 +96,8 @@ CREATE TABLE IF NOT EXISTS stores (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE uploads ADD COLUMN IF NOT EXISTS session_token TEXT;
+-- Per-user override of the default store limit (NULL keeps the default).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS store_limit INTEGER;
 CREATE INDEX IF NOT EXISTS stores_user_idx ON stores (user_id, created_at DESC);
 `;
 

@@ -55,6 +55,12 @@ export class UserRepo {
     return res.rows[0] ? toUser(res.rows[0]) : null;
   }
 
+  /** The user's own store limit, or null for the default. */
+  async storeLimit(id: number): Promise<number | null> {
+    const res = await this.pool.query('SELECT store_limit FROM users WHERE id = $1', [id]);
+    return (res.rows[0]?.store_limit as number | null | undefined) ?? null;
+  }
+
   async recordConsent(id: number): Promise<void> {
     await this.pool.query('UPDATE users SET consented_at = COALESCE(consented_at, now()) WHERE id = $1', [id]);
   }

@@ -231,3 +231,24 @@ test('startStore without waiting returns the reservation right away', async () =
   assert.equal(rec.status, 'reserved');
   await svc.drain();
 });
+
+test('a per-user limit overrides the default allowance', async () => {
+  const repo = new MemoryStoreRepo();
+  const svc = new StoreService({
+    repo,
+    wallets: { forUser: async () => ({ address: '0xabc', client: fakeClient() }) },
+    funder: { ensureFunds: async () => {} },
+    limit: 1,
+    limitOf: async (userId) => (userId === 7 ? 3 : null),
+    maxBytes: 1024,
+    proofTimeoutMs: 1000,
+    waitForSubmitMs: 0,
+  });
+  assert.equal(await svc.limit(7), 3);
+  assert.equal(await svc.limit(8), 1);
+  for (let i = 0; i < 3; i++) await svc.startStore(7, { source: 'text', filename: null, bytes: text(`x${i}`) }, { wait: false });
+  await assert.rejects(svc.startStore(7, { source: 'text', filename: null, bytes: text('y') }), /used all 3 stores/);
+  await svc.startStore(8, { source: 'text', filename: null, bytes: text('z') }, { wait: false });
+  await assert.rejects(svc.startStore(8, { source: 'text', filename: null, bytes: text('w') }), /used all 1 stores/);
+  await svc.drain();
+});

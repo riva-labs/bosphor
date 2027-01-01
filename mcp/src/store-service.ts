@@ -43,8 +43,10 @@ export interface StoreServiceOptions {
   repo: StoreRepo;
   wallets: WalletProvider;
   funder: Funder;
-  /** Stores per user, in total. */
+  /** Stores per user, in total (the default). */
   limit: number;
+  /** A user's own limit when one is set (null keeps the default). */
+  limitOf?: (userId: number) => Promise<number | null>;
   maxBytes: number;
   proofTimeoutMs: number;
   /** How long startStore waits for the intent to be submitted before returning. */
@@ -72,8 +74,13 @@ export class StoreService {
 
   constructor(private readonly o: StoreServiceOptions) {}
 
+  /** The user's store limit: their own when set, else the default. */
+  async limit(userId: number): Promise<number> {
+    return (await this.o.limitOf?.(userId)) ?? this.o.limit;
+  }
+
   async remaining(userId: number): Promise<number> {
-    return Math.max(0, this.o.limit - (await this.o.repo.countUsed(userId)));
+    return Math.max(0, (await this.limit(userId)) - (await this.o.repo.countUsed(userId)));
   }
 
   /**
@@ -91,10 +98,11 @@ export class StoreService {
       size: check.size,
       bytes: input.bytes,
     };
-    const rec = await this.o.repo.reserve(userId, this.o.limit, newStore);
+    const limit = await this.limit(userId);
+    const rec = await this.o.repo.reserve(userId, limit, newStore);
     if (!rec) {
       throw new StoreRejectedError(
-        `You have used all ${this.o.limit} stores of the developer trial. Thank you for trying Bosphor!`,
+        `You have used all ${limit} stores of the developer trial. Thank you for trying Bosphor!`,
       );
     }
     this.o.onEvent?.('reserved');
