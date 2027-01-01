@@ -49,6 +49,11 @@ export class MemoryStoreRepo implements StoreRepo {
     return row ? strip(row) : null;
   }
 
+  async getByIntent(intentId: string): Promise<StoreRecord | null> {
+    const row = this.rows.find((r) => r.intentId?.toLowerCase() === intentId.toLowerCase());
+    return row ? strip(row) : null;
+  }
+
   async listByUser(userId: number): Promise<StoreRecord[]> {
     return this.rows.filter((r) => r.userId === userId).reverse().map(strip);
   }

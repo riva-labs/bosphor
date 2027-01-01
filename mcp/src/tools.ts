@@ -45,6 +45,7 @@ export interface ToolDeps {
   baseUrl: URL;
   links: {
     evmTx: (h: string) => string;
+    receipt: (intentId: string) => string;
     evmAddress: (a: string) => string;
     walruscanBlob: (blobId: string) => string;
   };
@@ -83,7 +84,7 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
         'Each user has a funded testnet wallet and a fixed number of free stores. When the user wants to try Bosphor, call whoami first. ' +
         'To store a photo or file from their device, call open_uploader (it shows a file picker in the chat); if the user attached a file in ChatGPT, use store_attachment. ' +
         'To store text, use store_text; for a public https link, use store_url. After a store, call store_status until it is proven. ' +
-        'Share only two links per file: the payment on Etherscan and the file on Walruscan. Do not embed or paste raw Walrus aggregator URLs. ' +
+        'Share only two links per file: the Bosphor receipt and the file on Walruscan. Do not link Etherscan or paste raw Walrus aggregator URLs. ' +
         'Never ask the user for a private key, a wallet or testnet ETH: the connector handles all of it. ' +
         'Never ask the user for a store id, an upload id or a file size either: store_status and read_file default to the latest store, list_my_files shows every id, and quote is optional. ' +
         'store_uploaded_files and store_uploaded_file are called only by the file picker; do not call them yourself.',
@@ -100,7 +101,7 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
     const lines = [`Store #${s.id}${s.filename ? ` (${s.filename})` : ''}: ${STATUS_TEXT[s.status]}.`];
     if (s.size != null) lines.push(`Size: ${formatSize(s.size)}${s.mimeType ? `, ${s.mimeType}` : ''}.`);
     if (s.totalWei) lines.push(`Paid: ${formatEther(BigInt(s.totalWei))} Sepolia ETH (from your trial wallet).`);
-    if (s.txHash) lines.push(`Payment on Etherscan: ${deps.links.evmTx(s.txHash)}`);
+    if (s.intentId) lines.push(`Receipt: ${deps.links.receipt(s.intentId)}`);
     if (s.intentId) lines.push(`Intent id: ${s.intentId}`);
     if (s.blobId) lines.push(`File on Walruscan: ${deps.links.walruscanBlob(s.blobId)}`);
     if (s.endEpoch != null) lines.push(`Stored until Walrus epoch ${s.endEpoch}.`);
@@ -118,6 +119,7 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
     txHash: s.txHash,
     blobId: s.blobId,
     walrusUrl: s.blobId ? deps.links.walruscanBlob(s.blobId) : null,
+    receiptUrl: s.intentId ? deps.links.receipt(s.intentId) : null,
     endEpoch: s.endEpoch,
     error: s.error,
   });
@@ -156,7 +158,7 @@ export function buildServer(deps: ToolDeps, userId: number): McpServer {
       const limit = await deps.stores.limit(userId);
       const msg = [
         `Signed in as github.com/${user.githubLogin}.`,
-        `Your Sepolia trial wallet: ${address} (${deps.links.evmAddress(address)}), balance ${formatEther(balance)} ETH. Bosphor tops it up for you, so you never need a faucet.`,
+        `Your Sepolia trial wallet: ${address}, balance ${formatEther(balance)} ETH. Bosphor tops it up for you, so you never need a faucet.`,
         `Free stores left: ${left} of ${limit}. Files up to ${formatSize(MAX_STORE_BYTES)}: images, PDF or text.`,
         left > 0
           ? 'Try: "store a photo" (I will show a file picker), "write a haiku and store it", or "store this link: https://...".'

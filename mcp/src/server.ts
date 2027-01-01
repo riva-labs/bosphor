@@ -5,7 +5,9 @@ import { createOAuthMetadata, getOAuthProtectedResourceMetadataUrl, mcpAuthRoute
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import type { BosphorOAuthProvider } from './oauth.ts';
 import { SCOPE } from './oauth.ts';
-import { landingPage } from './pages.ts';
+import { landingPage, messagePage } from './pages.ts';
+import { receiptPage } from './receipt.ts';
+import type { ReceiptService } from './receipt-service.ts';
 import { buildServer, type ToolDeps } from './tools.ts';
 import type { Uploads } from './uploads.ts';
 import type { Metrics } from './metrics.ts';
@@ -22,6 +24,7 @@ export interface AppDeps {
   tools: ToolDeps;
   uploads: Uploads;
   metrics: Metrics;
+  receipts: Pick<ReceiptService, 'data' | 'file'>;
 }
 
 /** A browser asking for the page, as opposed to an MCP client. */
@@ -51,6 +54,33 @@ export function createApp(deps: AppDeps): express.Express {
       return;
     }
     res.type(deps.metrics.registry.contentType).send(await deps.metrics.registry.metrics());
+  });
+
+  // Public store receipts: on our own origin so they open in an assistant's
+  // browser (public explorers challenge it), with the file served typed.
+  app.get('/r/:intentId', async (req, res) => {
+    const id = String(req.params.intentId);
+    const data = await deps.receipts.data(id);
+    if (!data) {
+      res.status(404).type('html').send(messagePage('Receipt not found', 'There is no Bosphor store with this id.'));
+      return;
+    }
+    res.set('cache-control', data.status === 'in_progress' ? 'no-store' : 'public, max-age=300');
+    res.type('html').send(receiptPage(data, `/r/${id}/file`));
+  });
+  app.get('/r/:intentId/file', async (req, res) => {
+    const file = await deps.receipts.file(String(req.params.intentId)).catch(() => null);
+    if (!file) {
+      res.status(404).end();
+      return;
+    }
+    res.set({
+      'content-type': file.mimeType,
+      'cache-control': 'public, max-age=86400, immutable',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+    });
+    res.send(Buffer.from(file.bytes));
   });
 
   // Advertise Client ID Metadata Document support next to the standard metadata.
