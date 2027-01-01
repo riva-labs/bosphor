@@ -67,6 +67,8 @@ export interface StoreInput {
 
 export class StoreService {
   private readonly running = new Map<number, Promise<void>>();
+  /** Per-user chain that serializes funding and submit (one wallet, one nonce). */
+  private readonly userLocks = new Map<number, Promise<unknown>>();
 
   constructor(private readonly o: StoreServiceOptions) {}
 
@@ -75,11 +77,11 @@ export class StoreService {
   }
 
   /**
-   * Validate and reserve, start the pipeline, then wait up to `waitForSubmitMs`
-   * for the intent to reach the chain. Throws StoreRejectedError for inputs and
-   * allowance problems (nothing was spent).
+   * Validate and reserve, start the pipeline, then (unless `wait` is false) wait
+   * up to `waitForSubmitMs` for the intent to reach the chain. Throws
+   * StoreRejectedError for inputs and allowance problems (nothing was spent).
    */
-  async startStore(userId: number, input: StoreInput): Promise<StoreRecord> {
+  async startStore(userId: number, input: StoreInput, opts: { wait?: boolean } = {}): Promise<StoreRecord> {
     const check = checkContent(input.bytes, this.o.maxBytes);
     if (!check.ok) throw new StoreRejectedError(check.reason);
     const newStore: NewStore = {
@@ -98,6 +100,7 @@ export class StoreService {
     this.o.onEvent?.('reserved');
     const job = this.run(rec.id, userId, input.bytes).finally(() => this.running.delete(rec.id));
     this.running.set(rec.id, job);
+    if (opts.wait === false) return rec;
     await Promise.race([job, this.waitUntilSubmitted(userId, rec.id)]);
     return (await this.o.repo.get(userId, String(rec.id)))!;
   }
@@ -134,12 +137,17 @@ export class StoreService {
       const wallet = await this.o.wallets.forUser(userId);
       const encoded = await wallet.client.encode(bytes);
       const quote = await wallet.client.priceQuote(encoded);
-      await repo.update(id, { status: 'funding', totalWei: quote.totalNative.toString() });
-      await this.o.funder.ensureFunds(wallet.address, quote.totalNative, await this.remaining(userId) + 1);
-      await repo.update(id, { status: 'submitting' });
-      const { intentId, txHash } = await this.submitWithRetry(wallet.client, encoded, quote);
-      submitted = true;
-      await repo.update(id, { status: 'submitted', intentId, txHash });
+      // Several stores of one user share a wallet: fund and submit them one at a
+      // time so they never race on its nonce or on the balance check.
+      const { intentId, txHash } = await this.withUserLock(userId, async () => {
+        await repo.update(id, { status: 'funding', totalWei: quote.totalNative.toString() });
+        await this.o.funder.ensureFunds(wallet.address, quote.totalNative, await this.remaining(userId) + 1);
+        await repo.update(id, { status: 'submitting' });
+        const sent = await this.submitWithRetry(wallet.client, encoded, quote);
+        submitted = true;
+        await repo.update(id, { status: 'submitted', intentId: sent.intentId, txHash: sent.txHash });
+        return sent;
+      });
       this.o.onEvent?.('submitted');
       await this.finishWith(wallet.client, id, intentId as `0x${string}`, bytes);
     } catch (err) {
@@ -149,6 +157,17 @@ export class StoreService {
       if (submitted) await repo.update(id, { status: 'failed', error: message, dropBytes: true });
       else await repo.release(id, message);
     }
+  }
+
+  private withUserLock<T>(userId: number, fn: () => Promise<T>): Promise<T> {
+    const prev = this.userLocks.get(userId) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    const tail = next.catch(() => {});
+    this.userLocks.set(userId, tail);
+    void tail.then(() => {
+      if (this.userLocks.get(userId) === tail) this.userLocks.delete(userId);
+    });
+    return next;
   }
 
   /**

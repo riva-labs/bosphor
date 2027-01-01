@@ -193,3 +193,41 @@ test('only gas-estimation failures count as failed before broadcast', () => {
   assert.equal(failedBeforeBroadcast(Object.assign(new Error('x'), { code: 'CALL_EXCEPTION', action: 'sendTransaction' })), false);
   assert.equal(failedBeforeBroadcast(new Error('nonce too low')), false);
 });
+
+test('concurrent stores of one user fund and submit one at a time, then all prove', async () => {
+  const repo = new MemoryStoreRepo();
+  let inSubmit = 0;
+  let maxInSubmit = 0;
+  let n = 0;
+  const client = {
+    ...fakeClient(),
+    async submitPaid() {
+      inSubmit++;
+      maxInSubmit = Math.max(maxInSubmit, inSubmit);
+      await new Promise((r) => setTimeout(r, 5));
+      inSubmit--;
+      n++;
+      return { intentId: `0x${String(n).padStart(64, '0')}`, txHash: `0xtx${n}` };
+    },
+  };
+  const svc = new StoreService({
+    repo,
+    wallets: { forUser: async () => ({ address: '0xabc', client }) },
+    funder: { ensureFunds: async () => {} },
+    limit: 10,
+    maxBytes: 1024,
+    proofTimeoutMs: 1000,
+    waitForSubmitMs: 0,
+  });
+  await Promise.all([1, 2, 3, 4, 5].map((i) => svc.startStore(1, { source: 'file', filename: `f${i}.txt`, bytes: text(`file ${i}`) }, { wait: false })));
+  await svc.drain();
+  assert.equal(maxInSubmit, 1);
+  assert.equal(repo.rows.filter((r) => r.status === 'proven').length, 5);
+});
+
+test('startStore without waiting returns the reservation right away', async () => {
+  const { svc } = setup();
+  const rec = await svc.startStore(1, { source: 'text', filename: null, bytes: text('x') }, { wait: false });
+  assert.equal(rec.status, 'reserved');
+  await svc.drain();
+});
