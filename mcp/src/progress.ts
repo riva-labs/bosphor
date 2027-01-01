@@ -22,7 +22,8 @@ export interface Hop {
 }
 
 export interface ProgressLinks {
-  evmTx: (h: string) => string;
+  /** Bosphor's own receipt page for an intent (no bot challenge, unlike public explorers). */
+  receipt: (intentId: string) => string;
   walruscanBlob: (blobId: string) => string;
 }
 
@@ -38,24 +39,20 @@ const STEPS: { key: HopKey; label: string }[] = [
 const PAID: StoreRecord['status'][] = ['submitted', 'uploaded', 'proven'];
 
 export function storeProgress(
-  s: Pick<StoreRecord, 'status' | 'txHash' | 'blobId'>,
+  s: Pick<StoreRecord, 'status' | 'txHash' | 'blobId' | 'intentId'>,
   hops: readonly Hop[],
   links: ProgressLinks,
 ): ProgressStep[] {
   const seen = new Set(hops.map((h) => h.hop));
-  const tx = (key: HopKey) => hops.find((h) => h.hop === key && h.txHash)?.txHash;
   const proven = s.status === 'proven';
 
   const isDone = (key: HopKey) =>
     proven || seen.has(key) || (key === 'submitted' && (PAID.includes(s.status) || Boolean(s.txHash)));
 
-  // Only the two links a person needs: the payment on Etherscan and the blob
-  // on Walruscan (which renders images, unlike the raw aggregator URL).
+  // Only the two links a person needs: the Bosphor receipt for the payment and
+  // the blob on Walruscan (which renders images, unlike the raw aggregator URL).
   const linkFor = (key: HopKey) => {
-    if (key === 'submitted') {
-      const hash = s.txHash ?? tx('submitted');
-      return hash ? { label: 'View on Etherscan', url: links.evmTx(hash) } : null;
-    }
+    if (key === 'submitted') return s.intentId ? { label: 'View receipt', url: links.receipt(s.intentId) } : null;
     if (key === 'stored_walrus' && s.blobId) return { label: 'View on Walruscan', url: links.walruscanBlob(s.blobId) };
     return null;
   };
