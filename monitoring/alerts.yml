@@ -185,6 +185,61 @@ groups:
             The origin -> Sui -> origin path is not completing. This is the primary
             end-to-end health signal.
 
+  - name: bosphor-mcp
+    rules:
+      # The MCP faucet funds every trial user's burner wallet before their first
+      # store (about 0.02 ETH each). Below the floor, new users soon hit a
+      # "faucet is low" error instead of a working store.
+      - alert: BosphorMcpFaucetLow
+        expr: bosphor_mcp_faucet_balance_eth < 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Bosphor MCP faucet is low on Sepolia ETH"
+          fix: >-
+            Send Sepolia ETH to the MCP faucet 0x1B14Ab0fED19294Fbce752E65aE6D92A203F9A74. The treasury 0x9665322fa22589Bf1d8612007717647819F3B290 can fund it with cast send.
+          description: >-
+            The MCP faucet has {{ $value | printf "%.4f" }} ETH left. Each new
+            trial user takes about 0.02 ETH.
+
+      - alert: BosphorMcpFaucetEmpty
+        expr: bosphor_mcp_faucet_balance_eth < 0.03
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Bosphor MCP faucet is empty"
+          fix: >-
+            Send Sepolia ETH to the MCP faucet 0x1B14Ab0fED19294Fbce752E65aE6D92A203F9A74 now; new trial users cannot store.
+          description: >-
+            The MCP faucet has {{ $value | printf "%.4f" }} ETH, less than one user's budget.
+
+      - alert: BosphorMcpDown
+        expr: up{job="bosphor-mcp"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Bosphor MCP connector is down"
+          fix: >-
+            docker logs --tail 200 bosphor-mcp, then docker compose -f docker-compose.mcp.yml up -d.
+          description: >-
+            Prometheus cannot scrape the MCP connector, so developers using the
+            Claude, ChatGPT or Gemini connector get errors.
+
+      - alert: BosphorMcpStoresFailing
+        expr: increase(bosphor_mcp_store_events_total{event="failed"}[1h]) >= 3
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Bosphor MCP stores are failing"
+          fix: >-
+            Check docker logs bosphor-mcp for "[store]" lines; then the testnet relayer and the DVN.
+          description: >-
+            {{ $value | printf "%.0f" }} trial stores failed in the last hour.
+
   - name: bosphor-dvn
     rules:
       # A DVN worker is gone or unscrapable. We run our own DVN on each pathway;

@@ -40,6 +40,13 @@ scrape_configs:
       - targets: ['canary:9300']
     metrics_path: /metrics
 
+  # MCP connector (docker-compose.mcp.yml), on the shared bosphor_default
+  # network. /metrics answers only off-tunnel requests.
+  - job_name: bosphor-mcp
+    static_configs:
+      - targets: ['bosphor-mcp:3030']
+    metrics_path: /metrics
+
   # Self-operated DVN workers. Only present when the DVN overlay
   # (docker-compose.dvn.yml) is deployed; otherwise these targets show down,
   # which is harmless. Each worker serves its own pathway on its own port.
